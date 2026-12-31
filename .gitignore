@@ -22,3 +22,4 @@ playwright-report/
 test-results/
 .sentryclirc
 public/flags/
+backups/
