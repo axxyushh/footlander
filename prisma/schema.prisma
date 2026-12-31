@@ -1,0 +1,1038 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ───────────────────────── Enums ─────────────────────────
+
+enum Gender {
+  MEN
+  WOMEN
+}
+
+enum CompetitionKind {
+  LEAGUE
+  CUP
+  INTERNATIONAL
+}
+
+enum TeamKind {
+  CLUB
+  NATIONAL
+}
+
+enum PositionGroup {
+  GOALKEEPER
+  DEFENDER
+  MIDFIELDER
+  FORWARD
+}
+
+enum FixtureStatus {
+  SCHEDULED
+  LIVE
+  HALF_TIME
+  FINISHED
+  POSTPONED
+  CANCELLED
+}
+
+enum EventType {
+  GOAL
+  PENALTY_GOAL
+  OWN_GOAL
+  PENALTY_MISSED
+  YELLOW_CARD
+  SECOND_YELLOW
+  RED_CARD
+  SUBSTITUTION
+  VAR
+  PERIOD
+  COMMENTARY
+}
+
+enum ActionType {
+  PASS
+  SHOT
+  CARRY
+  TOUCH
+  TACKLE
+  INTERCEPTION
+  CLEARANCE
+  BLOCK
+  RECOVERY
+  FOUL
+}
+
+enum EntityType {
+  PLAYER
+  TEAM
+  COMPETITION
+  SEASON
+  FIXTURE
+}
+
+enum TransferStatus {
+  CONFIRMED
+  RUMOUR
+  OBSERVED
+}
+
+enum TransferType {
+  PERMANENT
+  LOAN
+  FREE
+  LOAN_RETURN
+  UNKNOWN
+}
+
+enum AchievementKind {
+  TROPHY
+  AWARD
+}
+
+enum Role {
+  USER
+  MODERATOR
+  ADMIN
+}
+
+enum NotificationType {
+  KICKOFF
+  GOAL
+  RED_CARD
+  FULL_TIME
+  MILESTONE
+  TRANSFER
+  SOCIAL
+  FANTASY
+}
+
+enum PostKind {
+  TEXT
+  POLL
+  PREDICTION
+}
+
+enum ReactionKind {
+  LIKE
+  FIRE
+  LAUGH
+  SHOCK
+}
+
+enum FollowTarget {
+  USER
+  TEAM
+  PLAYER
+}
+
+enum ReportStatus {
+  OPEN
+  ACTIONED
+  DISMISSED
+}
+
+enum SyncStatus {
+  RUNNING
+  SUCCEEDED
+  FAILED
+}
+
+// ───────────────────────── Provenance ─────────────────────────
+
+model DataProvider {
+  key           String   @id
+  name          String
+  homepage      String
+  licence       String
+  licenceUrl    String
+  attribution   String
+  /// ANY, NONCOMMERCIAL or LOCAL_RESEARCH. See DATA_SOURCES.md.
+  usage         String
+  /// Higher wins when two providers disagree about the same field group.
+  priority      Int
+  isDemo        Boolean  @default(false)
+  dataAsOf      DateTime?
+  lastSyncedAt  DateTime?
+  mappings      ExternalMapping[]
+  snapshots     RawSnapshot[]
+  syncRuns      SyncRun[]
+}
+
+model ExternalMapping {
+  id          Int          @id @default(autoincrement())
+  providerKey String
+  entityType  EntityType
+  externalId  String
+  internalId  Int
+  /// 1 = created from this record or exact key; lower = matched by identity resolution.
+  confidence  Float        @default(1)
+  method      String
+  createdAt   DateTime     @default(now())
+  provider    DataProvider @relation(fields: [providerKey], references: [key], onDelete: Cascade)
+
+  @@unique([providerKey, entityType, externalId])
+  @@index([entityType, internalId])
+}
+
+/// Two records that look alike but did not clear the merge threshold. Reviewed by an admin.
+model IdentityCandidate {
+  id          Int      @id @default(autoincrement())
+  providerKey String
+  externalId  String
+  playerId    Int
+  candidateId Int
+  score       Float
+  reasons     String[]
+  resolved    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  player      Player   @relation("candidateSubject", fields: [playerId], references: [id], onDelete: Cascade)
+  candidate   Player   @relation("candidateMatch", fields: [candidateId], references: [id], onDelete: Cascade)
+
+  @@unique([playerId, candidateId])
+}
+
+model RawSnapshot {
+  id          Int          @id @default(autoincrement())
+  providerKey String
+  resource    String
+  url         String
+  sha256      String
+  bytes       Int
+  /// API responses are kept inline. Bulk files keep only their hash, size and URL.
+  payload     Json?
+  fetchedAt   DateTime     @default(now())
+  provider    DataProvider @relation(fields: [providerKey], references: [key], onDelete: Cascade)
+
+  @@unique([providerKey, resource, sha256])
+  @@index([fetchedAt])
+}
+
+model SyncRun {
+  id          Int          @id @default(autoincrement())
+  providerKey String
+  job         String
+  status      SyncStatus   @default(RUNNING)
+  startedAt   DateTime     @default(now())
+  finishedAt  DateTime?
+  stats       Json?
+  error       String?
+  provider    DataProvider @relation(fields: [providerKey], references: [key], onDelete: Cascade)
+
+  @@index([providerKey, startedAt])
+}
+
+// ───────────────────────── Football ─────────────────────────
+
+model Competition {
+  id          Int             @id @default(autoincrement())
+  slug        String          @unique
+  name        String
+  country     String?
+  countryCode String?
+  gender      Gender
+  kind        CompetitionKind
+  tier        Int             @default(1)
+  isDemo      Boolean         @default(false)
+  sourceKey   String
+  seasons     Season[]
+  fixtures    Fixture[]
+  goals       Goal[]
+  posts       Post[]
+}
+
+model Season {
+  id            Int                 @id @default(autoincrement())
+  competitionId Int
+  label         String
+  startYear     Int
+  startDate     DateTime?           @db.Date
+  endDate       DateTime?           @db.Date
+  isCurrent     Boolean             @default(false)
+  sourceKey     String
+  competition   Competition         @relation(fields: [competitionId], references: [id], onDelete: Cascade)
+  fixtures      Fixture[]
+  teamSeasons   TeamSeason[]
+  playerStats   PlayerSeasonStats[]
+  goals         Goal[]
+  achievements  Achievement[]
+  fantasyGames  FantasyGame[]
+
+  @@unique([competitionId, label])
+  @@index([startYear])
+}
+
+model Team {
+  id             Int                 @id @default(autoincrement())
+  slug           String              @unique
+  name           String
+  shortName      String
+  searchName     String
+  kind           TeamKind
+  gender         Gender
+  country        String?
+  countryCode    String?
+  city           String?
+  foundedYear    Int?
+  stadium        String?
+  stadiumCapacity Int?
+  managerName    String?
+  colour         String?
+  altColour      String?
+  isDemo         Boolean             @default(false)
+  sourceKey      String
+  updatedAt      DateTime            @default(now()) @updatedAt
+  homeFixtures   Fixture[]           @relation("home")
+  awayFixtures   Fixture[]           @relation("away")
+  seasons        TeamSeason[]
+  currentPlayers Player[]            @relation("currentTeam")
+  nationals      Player[]            @relation("nationalTeam")
+  history        PlayerTeamHistory[]
+  playerSeasons  PlayerSeasonStats[]
+  playerMatches  PlayerMatchStats[]
+  matchStats     FixtureTeamStats[]
+  events         MatchEvent[]
+  actions        MatchAction[]
+  goals          Goal[]
+  transfersOut   Transfer[]          @relation("from")
+  transfersIn    Transfer[]          @relation("to")
+  achievements   Achievement[]
+
+  @@index([searchName(ops: raw("gin_trgm_ops"))], type: Gin, map: "Team_searchName_trgm")
+  @@index([kind, gender])
+  @@index([countryCode])
+}
+
+model TeamSeason {
+  id             Int     @id @default(autoincrement())
+  teamId         Int
+  seasonId       Int
+  groupName      String  @default("")
+  position       Int?
+  played         Int     @default(0)
+  won            Int     @default(0)
+  drawn          Int     @default(0)
+  lost           Int     @default(0)
+  goalsFor       Int     @default(0)
+  goalsAgainst   Int     @default(0)
+  points         Int     @default(0)
+  pointsDeducted Int     @default(0)
+  form           String?
+  /// Season totals beyond the table (shots, corners…). Keys are defined in src/lib/metrics.ts.
+  metrics        Json    @default("{}")
+  sourceKey      String
+  team           Team    @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  season         Season  @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+
+  @@unique([teamId, seasonId, groupName])
+  @@index([seasonId, groupName, position])
+}
+
+model Player {
+  id               Int                 @id @default(autoincrement())
+  slug             String              @unique
+  fullName         String
+  shortName        String
+  /// Lower-case, accent-free name. Has a trigram index for search.
+  searchName       String
+  gender           Gender
+  birthDate        DateTime?           @db.Date
+  nationality      String?
+  nationalityCode  String?
+  nationalTeamId   Int?
+  heightCm         Int?
+  weightKg         Int?
+  preferredFoot    String?
+  positionGroup    PositionGroup?
+  primaryPosition  String?
+  otherPositions   String[]            @default([])
+  currentTeamId    Int?
+  currentTeamAsOf  DateTime?           @db.Date
+  shirtNumber      Int?
+  photoUrl         String?
+  photoCredit      String?
+  photoLicence     String?
+  biography        String?
+  biographySource  String?
+  wikipediaUrl     String?
+  isDemo           Boolean             @default(false)
+  sourceKey        String
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @default(now()) @updatedAt
+  currentTeam      Team?               @relation("currentTeam", fields: [currentTeamId], references: [id], onDelete: SetNull)
+  nationalTeam     Team?               @relation("nationalTeam", fields: [nationalTeamId], references: [id], onDelete: SetNull)
+  teamHistory      PlayerTeamHistory[]
+  seasonStats      PlayerSeasonStats[]
+  matchStats       PlayerMatchStats[]
+  events           MatchEvent[]        @relation("eventPlayer")
+  relatedEvents    MatchEvent[]        @relation("eventRelated")
+  actions          MatchAction[]       @relation("actionPlayer")
+  receivedActions  MatchAction[]       @relation("actionRecipient")
+  goals            Goal[]              @relation("scorer")
+  assists          Goal[]              @relation("assister")
+  transfers        Transfer[]
+  marketValues     MarketValue[]
+  achievements     Achievement[]
+  fantasyPrices    FantasyPlayer[]
+  fantasyPicks     FantasyPick[]
+  fantasyPoints    FantasyPoint[]
+  candidates       IdentityCandidate[] @relation("candidateSubject")
+  candidateFor     IdentityCandidate[] @relation("candidateMatch")
+
+  @@index([searchName(ops: raw("gin_trgm_ops"))], type: Gin, map: "Player_searchName_trgm")
+  @@index([gender, positionGroup])
+  @@index([currentTeamId])
+  @@index([nationalityCode])
+  @@index([birthDate])
+}
+
+model PlayerTeamHistory {
+  id          Int       @id @default(autoincrement())
+  playerId    Int
+  teamId      Int
+  fromDate    DateTime  @db.Date
+  toDate      DateTime? @db.Date
+  shirtNumber Int?
+  sourceKey   String
+  player      Player    @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  team        Team      @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@unique([playerId, teamId, fromDate])
+  @@index([teamId, toDate])
+}
+
+model PlayerSeasonStats {
+  id            Int      @id @default(autoincrement())
+  playerId      Int
+  teamId        Int
+  seasonId      Int
+  /// Copied from the season so the catalogue can filter and sort without a join.
+  startYear     Int
+  appearances   Int      @default(0)
+  starts        Int?
+  minutes       Int?
+  goals         Int      @default(0)
+  assists       Int?
+  yellowCards   Int?
+  redCards      Int?
+  /// Metrics the provider supports beyond the core set. A missing key means unknown, not zero.
+  metrics       Json     @default("{}")
+  sourceKey     String
+  updatedAt     DateTime @default(now()) @updatedAt
+  player        Player   @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  team          Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  season        Season   @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+
+  @@unique([playerId, teamId, seasonId])
+  @@index([startYear, goals(sort: Desc)])
+  @@index([seasonId, goals(sort: Desc)])
+  @@index([teamId, startYear])
+}
+
+model Fixture {
+  id             Int                @id @default(autoincrement())
+  competitionId  Int
+  seasonId       Int
+  stage          String?
+  groupName      String?
+  matchday       Int?
+  kickoffAt      DateTime
+  /// False when the provider only knows the date.
+  kickoffExact   Boolean            @default(true)
+  status         FixtureStatus
+  minute         Int?
+  addedMinute    Int?
+  period         String?
+  homeTeamId     Int
+  awayTeamId     Int
+  homeGoals      Int?
+  awayGoals      Int?
+  homeHalfTime   Int?
+  awayHalfTime   Int?
+  homePens       Int?
+  awayPens       Int?
+  venue          String?
+  attendance     Int?
+  referee        String?
+  sourceKey      String
+  eventsSource   String?
+  statsSource    String?
+  /// Event-level coordinates exist, so pitch maps can be drawn.
+  hasActions     Boolean            @default(false)
+  isDemo         Boolean            @default(false)
+  /// A finished match being played back through the live pipeline. Never counted anywhere.
+  isReplay       Boolean            @default(false)
+  replayOfId     Int?
+  lastSyncedAt   DateTime           @default(now())
+  competition    Competition        @relation(fields: [competitionId], references: [id], onDelete: Cascade)
+  season         Season             @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  homeTeam       Team               @relation("home", fields: [homeTeamId], references: [id], onDelete: Cascade)
+  awayTeam       Team               @relation("away", fields: [awayTeamId], references: [id], onDelete: Cascade)
+  replayOf       Fixture?           @relation("replay", fields: [replayOfId], references: [id], onDelete: Cascade)
+  replays        Fixture[]          @relation("replay")
+  events         MatchEvent[]
+  teamStats      FixtureTeamStats[]
+  playerStats    PlayerMatchStats[]
+  actions        MatchAction[]
+  goals          Goal[]
+  posts          Post[]
+  fantasyPoints  FantasyPoint[]
+
+  @@index([kickoffAt])
+  @@index([status, kickoffAt])
+  @@index([seasonId, matchday])
+  @@index([homeTeamId, kickoffAt])
+  @@index([awayTeamId, kickoffAt])
+}
+
+model FixtureTeamStats {
+  id        Int     @id @default(autoincrement())
+  fixtureId Int
+  teamId    Int
+  formation String?
+  metrics   Json    @default("{}")
+  sourceKey String
+  fixture   Fixture @relation(fields: [fixtureId], references: [id], onDelete: Cascade)
+  team      Team    @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@unique([fixtureId, teamId])
+}
+
+model MatchEvent {
+  id              Int       @id @default(autoincrement())
+  fixtureId       Int
+  /// Stable across re-deliveries, so a repeated event is a no-op.
+  dedupeKey       String
+  sequence        Int
+  type            EventType
+  minute          Int?
+  addedMinute     Int?
+  teamId          Int?
+  playerId        Int?
+  relatedPlayerId Int?
+  detail          String?
+  homeScore       Int?
+  awayScore       Int?
+  /// Set when the provider withdraws an event, e.g. a goal chalked off by VAR.
+  voidedAt        DateTime?
+  sourceKey       String
+  createdAt       DateTime  @default(now())
+  fixture         Fixture   @relation(fields: [fixtureId], references: [id], onDelete: Cascade)
+  team            Team?     @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  player          Player?   @relation("eventPlayer", fields: [playerId], references: [id], onDelete: SetNull)
+  relatedPlayer   Player?   @relation("eventRelated", fields: [relatedPlayerId], references: [id], onDelete: SetNull)
+
+  @@unique([fixtureId, dedupeKey])
+  @@index([fixtureId, sequence])
+  @@index([playerId])
+}
+
+model PlayerMatchStats {
+  id          Int     @id @default(autoincrement())
+  fixtureId   Int
+  playerId    Int
+  teamId      Int
+  started     Boolean
+  onBench     Boolean @default(false)
+  shirtNumber Int?
+  position    String?
+  gridSlot    Int?
+  minuteOn    Int?
+  minuteOff   Int?
+  minutes     Int?
+  goals       Int     @default(0)
+  assists     Int?
+  yellowCards Int?
+  redCards    Int?
+  metrics     Json    @default("{}")
+  sourceKey   String
+  fixture     Fixture @relation(fields: [fixtureId], references: [id], onDelete: Cascade)
+  player      Player  @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  team        Team    @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@unique([fixtureId, playerId])
+  @@index([playerId])
+}
+
+/// One on-ball action with real coordinates. Metres on a 105 × 68 pitch, the acting team
+/// always attacking towards x = 105. y = 0 is the attacker's left touchline.
+model MatchAction {
+  id          BigInt     @id @default(autoincrement())
+  fixtureId   Int
+  teamId      Int
+  playerId    Int?
+  recipientId Int?
+  type        ActionType
+  sequence    Int
+  possession  Int?
+  minute      Int
+  x           Float      @db.Real
+  y           Float      @db.Real
+  endX        Float?     @db.Real
+  endY        Float?     @db.Real
+  success     Boolean?
+  outcome     String?
+  detail      String?
+  xg          Float?     @db.Real
+  sourceKey   String
+  fixture     Fixture    @relation(fields: [fixtureId], references: [id], onDelete: Cascade)
+  team        Team       @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  player      Player?    @relation("actionPlayer", fields: [playerId], references: [id], onDelete: SetNull)
+  recipient   Player?    @relation("actionRecipient", fields: [recipientId], references: [id], onDelete: SetNull)
+
+  @@index([fixtureId, type, sequence])
+  @@index([playerId, type])
+}
+
+model Goal {
+  id            Int         @id @default(autoincrement())
+  fixtureId     Int
+  dedupeKey     String
+  competitionId Int
+  seasonId      Int
+  teamId        Int
+  scorerId      Int?
+  scorerName    String
+  assisterId    Int?
+  minute        Int?
+  addedMinute   Int?
+  type          String
+  isOwnGoal     Boolean     @default(false)
+  bodyPart      String?
+  x             Float?      @db.Real
+  y             Float?      @db.Real
+  xg            Float?      @db.Real
+  homeScore     Int?
+  awayScore     Int?
+  scoredOn      DateTime    @db.Date
+  /// Only ever set with a licence note. Footlander does not host or embed unlicensed video.
+  videoUrl      String?
+  videoLicence  String?
+  sourceKey     String
+  fixture       Fixture     @relation(fields: [fixtureId], references: [id], onDelete: Cascade)
+  competition   Competition @relation(fields: [competitionId], references: [id], onDelete: Cascade)
+  season        Season      @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  team          Team        @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  scorer        Player?     @relation("scorer", fields: [scorerId], references: [id], onDelete: SetNull)
+  assister      Player?     @relation("assister", fields: [assisterId], references: [id], onDelete: SetNull)
+
+  @@unique([fixtureId, dedupeKey])
+  @@index([scoredOn(sort: Desc), id(sort: Desc)])
+  @@index([scorerId, scoredOn])
+  @@index([assisterId])
+  @@index([teamId, scoredOn])
+  @@index([seasonId])
+  @@index([competitionId, scoredOn])
+}
+
+model Transfer {
+  id           Int            @id @default(autoincrement())
+  dedupeKey    String         @unique
+  playerId     Int
+  fromTeamId   Int?
+  toTeamId     Int?
+  status       TransferStatus
+  type         TransferType
+  date         DateTime       @db.Date
+  feeAmount    Float?
+  feeCurrency  String?
+  loanUntil    DateTime?      @db.Date
+  sourceUrl    String?
+  note         String?
+  isDemo       Boolean        @default(false)
+  sourceKey    String
+  player       Player         @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  fromTeam     Team?          @relation("from", fields: [fromTeamId], references: [id], onDelete: SetNull)
+  toTeam       Team?          @relation("to", fields: [toTeamId], references: [id], onDelete: SetNull)
+
+  @@index([status, date(sort: Desc)])
+  @@index([playerId, date])
+  @@index([fromTeamId])
+  @@index([toTeamId])
+}
+
+model MarketValue {
+  id        Int      @id @default(autoincrement())
+  playerId  Int
+  date      DateTime @db.Date
+  amount    Float
+  currency  String   @default("EUR")
+  isDemo    Boolean  @default(false)
+  sourceKey String
+  player    Player   @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  @@unique([playerId, date])
+}
+
+model Achievement {
+  id        Int             @id @default(autoincrement())
+  dedupeKey String          @unique
+  kind      AchievementKind
+  title     String
+  year      Int
+  seasonId  Int?
+  playerId  Int?
+  teamId    Int?
+  sourceKey String
+  season    Season?         @relation(fields: [seasonId], references: [id], onDelete: SetNull)
+  player    Player?         @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  team      Team?           @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@index([playerId])
+  @@index([teamId])
+}
+
+// ───────────────────────── Users ─────────────────────────
+
+model User {
+  id             String                   @id @default(cuid())
+  authId         String                   @unique
+  handle         String                   @unique
+  displayName    String
+  bio            String?
+  role           Role                     @default(USER)
+  timeZone       String?
+  suspendedUntil DateTime?
+  createdAt      DateTime                 @default(now())
+  watchlists     Watchlist[]
+  notifications  Notification[]
+  preferences    NotificationPreference[]
+  posts          Post[]
+  comments       Comment[]
+  reactions      Reaction[]
+  pollVotes      PollVote[]
+  follows        Follow[]
+  blocks         Block[]                  @relation("blocker")
+  blockedBy      Block[]                  @relation("blocked")
+  reports        Report[]                 @relation("reporter")
+  auditLogs      AuditLog[]
+  fantasyTeams   FantasyTeam[]
+  fantasyLeagues FantasyLeague[]
+}
+
+model Watchlist {
+  id        String          @id @default(cuid())
+  userId    String
+  name      String
+  createdAt DateTime        @default(now())
+  user      User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items     WatchlistItem[]
+
+  @@unique([userId, name])
+}
+
+model WatchlistItem {
+  id          String     @id @default(cuid())
+  watchlistId String
+  entityType  EntityType
+  entityId    Int
+  createdAt   DateTime   @default(now())
+  watchlist   Watchlist  @relation(fields: [watchlistId], references: [id], onDelete: Cascade)
+
+  @@unique([watchlistId, entityType, entityId])
+  @@index([entityType, entityId])
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  type      NotificationType
+  dedupeKey String
+  title     String
+  body      String
+  href      String?
+  readAt    DateTime?
+  createdAt DateTime         @default(now())
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, dedupeKey])
+  @@index([userId, createdAt(sort: Desc)])
+}
+
+model NotificationPreference {
+  userId String
+  type   NotificationType
+  inApp  Boolean          @default(true)
+  email  Boolean          @default(false)
+  push   Boolean          @default(false)
+  user   User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, type])
+}
+
+// ───────────────────────── Community ─────────────────────────
+
+model Post {
+  id            String       @id @default(cuid())
+  authorId      String
+  kind          PostKind     @default(TEXT)
+  body          String
+  fixtureId     Int?
+  competitionId Int?
+  /// Predicted score, only for PREDICTION posts.
+  homePick      Int?
+  awayPick      Int?
+  hiddenAt      DateTime?
+  createdAt     DateTime     @default(now())
+  author        User         @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  fixture       Fixture?     @relation(fields: [fixtureId], references: [id], onDelete: SetNull)
+  competition   Competition? @relation(fields: [competitionId], references: [id], onDelete: SetNull)
+  options       PollOption[]
+  comments      Comment[]
+  reactions     Reaction[]
+  reports       Report[]
+
+  @@index([createdAt(sort: Desc)])
+  @@index([authorId, createdAt])
+  @@index([fixtureId])
+  @@index([competitionId])
+}
+
+model PollOption {
+  id       String     @id @default(cuid())
+  postId   String
+  label    String
+  position Int
+  post     Post       @relation(fields: [postId], references: [id], onDelete: Cascade)
+  votes    PollVote[]
+}
+
+model PollVote {
+  postId   String
+  userId   String
+  optionId String
+  option   PollOption @relation(fields: [optionId], references: [id], onDelete: Cascade)
+  user     User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([postId, userId])
+}
+
+model Comment {
+  id        String    @id @default(cuid())
+  postId    String
+  authorId  String
+  body      String
+  hiddenAt  DateTime?
+  createdAt DateTime  @default(now())
+  post      Post      @relation(fields: [postId], references: [id], onDelete: Cascade)
+  author    User      @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  reports   Report[]
+
+  @@index([postId, createdAt])
+}
+
+model Reaction {
+  postId String
+  userId String
+  kind   ReactionKind
+  post   Post         @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user   User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([postId, userId])
+}
+
+model Follow {
+  userId     String
+  targetType FollowTarget
+  targetId   String
+  createdAt  DateTime     @default(now())
+  user       User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, targetType, targetId])
+  @@index([targetType, targetId])
+}
+
+model Block {
+  blockerId String
+  blockedId String
+  createdAt DateTime @default(now())
+  blocker   User     @relation("blocker", fields: [blockerId], references: [id], onDelete: Cascade)
+  blocked   User     @relation("blocked", fields: [blockedId], references: [id], onDelete: Cascade)
+
+  @@id([blockerId, blockedId])
+}
+
+model Report {
+  id         String       @id @default(cuid())
+  reporterId String
+  postId     String?
+  commentId  String?
+  reason     String
+  status     ReportStatus @default(OPEN)
+  createdAt  DateTime     @default(now())
+  reporter   User         @relation("reporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  post       Post?        @relation(fields: [postId], references: [id], onDelete: Cascade)
+  comment    Comment?     @relation(fields: [commentId], references: [id], onDelete: Cascade)
+
+  @@unique([reporterId, postId])
+  @@unique([reporterId, commentId])
+  @@index([status, createdAt])
+}
+
+model AuditLog {
+  id        Int      @id @default(autoincrement())
+  actorId   String?
+  action    String
+  target    String
+  detail    Json?
+  createdAt DateTime @default(now())
+  actor     User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+}
+
+// ───────────────────────── Fantasy ─────────────────────────
+
+model FantasyGame {
+  id         Int               @id @default(autoincrement())
+  slug       String            @unique
+  name       String
+  seasonId   Int
+  budget     Float             @default(100)
+  /// Overrides for the default scoring rules in src/server/fantasy/rules.ts.
+  rules      Json              @default("{}")
+  isDemo     Boolean           @default(false)
+  season     Season            @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  gameweeks  FantasyGameweek[]
+  players    FantasyPlayer[]
+  teams      FantasyTeam[]
+  leagues    FantasyLeague[]
+}
+
+model FantasyGameweek {
+  id        Int                @id @default(autoincrement())
+  gameId    Int
+  number    Int
+  deadline  DateTime
+  endsAt    DateTime
+  game      FantasyGame        @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  picks     FantasyPick[]
+  points    FantasyPoint[]
+  scores    FantasyTeamScore[]
+  transfers FantasyTransfer[]
+
+  @@unique([gameId, number])
+}
+
+model FantasyPlayer {
+  gameId   Int
+  playerId Int
+  position PositionGroup
+  teamId   Int
+  price    Float
+  game     FantasyGame   @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  player   Player        @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  @@id([gameId, playerId])
+  @@index([gameId, position, price])
+}
+
+model FantasyTeam {
+  id        String                @id @default(cuid())
+  gameId    Int
+  userId    String
+  name      String
+  bank      Float
+  createdAt DateTime              @default(now())
+  game      FantasyGame           @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  user      User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  picks     FantasyPick[]
+  scores    FantasyTeamScore[]
+  members   FantasyLeagueMember[]
+  transfers FantasyTransfer[]
+
+  @@unique([gameId, userId])
+}
+
+/// A squad is stored per gameweek, so later transfers never change past results.
+model FantasyPick {
+  teamId     String
+  gameweekId Int
+  playerId   Int
+  isStarter  Boolean
+  benchOrder Int?
+  isCaptain  Boolean         @default(false)
+  isVice     Boolean         @default(false)
+  buyPrice   Float
+  team       FantasyTeam     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  gameweek   FantasyGameweek @relation(fields: [gameweekId], references: [id], onDelete: Cascade)
+  player     Player          @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  @@id([teamId, gameweekId, playerId])
+}
+
+model FantasyTransfer {
+  id         String          @id @default(cuid())
+  teamId     String
+  gameweekId Int
+  outId      Int
+  inId       Int
+  createdAt  DateTime        @default(now())
+  team       FantasyTeam     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  gameweek   FantasyGameweek @relation(fields: [gameweekId], references: [id], onDelete: Cascade)
+
+  @@index([teamId, gameweekId])
+}
+
+/// Append-only scoring ledger. The unique key makes re-processing a match a no-op;
+/// a provider correction adds a REVERSAL row instead of editing history.
+model FantasyPoint {
+  id         Int             @id @default(autoincrement())
+  gameweekId Int
+  fixtureId  Int
+  playerId   Int
+  rule       String
+  /// Correction round. 0 is the first scoring of this rule.
+  revision   Int             @default(0)
+  quantity   Int
+  points     Int
+  createdAt  DateTime        @default(now())
+  gameweek   FantasyGameweek @relation(fields: [gameweekId], references: [id], onDelete: Cascade)
+  fixture    Fixture         @relation(fields: [fixtureId], references: [id], onDelete: Cascade)
+  player     Player          @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  @@unique([gameweekId, fixtureId, playerId, rule, revision])
+  @@index([gameweekId, playerId])
+}
+
+model FantasyTeamScore {
+  teamId      String
+  gameweekId  Int
+  points      Int
+  transferHit Int             @default(0)
+  updatedAt   DateTime        @updatedAt
+  team        FantasyTeam     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  gameweek    FantasyGameweek @relation(fields: [gameweekId], references: [id], onDelete: Cascade)
+
+  @@id([teamId, gameweekId])
+}
+
+model FantasyLeague {
+  id        String                @id @default(cuid())
+  gameId    Int
+  ownerId   String
+  name      String
+  isPublic  Boolean
+  joinCode  String                @unique
+  createdAt DateTime              @default(now())
+  game      FantasyGame           @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  owner     User                  @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  members   FantasyLeagueMember[]
+
+  @@index([gameId, isPublic])
+}
+
+model FantasyLeagueMember {
+  leagueId String
+  teamId   String
+  joinedAt DateTime      @default(now())
+  league   FantasyLeague @relation(fields: [leagueId], references: [id], onDelete: Cascade)
+  team     FantasyTeam   @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@id([leagueId, teamId])
+}
