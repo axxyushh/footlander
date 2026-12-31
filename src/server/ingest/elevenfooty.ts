@@ -7,6 +7,7 @@ import { XzReadableStream } from "xz-decompress";
 import type { EventType, FixtureStatus, PositionGroup, Prisma } from "@/generated/prisma/client";
 import { db } from "../db";
 import { competitionFor, type CompetitionDef } from "../providers/competitions";
+import { announce } from "../notifications/notify";
 import { countryCode } from "./countries";
 import { download, fileSize, sha256File } from "./files";
 import { chunk, IngestStore, seasonLabel, type FixtureRecord, type PlayerRecord, type TeamRecord } from "./store";
@@ -739,4 +740,21 @@ async function writeSpells(spells: Spell[], P: Lookup, T: Lookup): Promise<void>
     },
     { timeout: 180_000 },
   );
+  await announceMoves(new Date(latest.getTime() - 30 * DAY));
+}
+
+/** Tells watchers about club changes from the last month. The dedupe key makes a rerun silent. */
+async function announceMoves(since: Date): Promise<void> {
+  const watched = await db.watchlistItem.findMany({ where: { entityType: { in: ["PLAYER", "TEAM"] } }, select: { entityType: true, entityId: true } });
+  const ids = (type: string) => watched.filter((w) => w.entityType === type).map((w) => w.entityId);
+  const moves = await db.transfer.findMany({
+    where: { status: "OBSERVED", date: { gte: since }, OR: [{ playerId: { in: ids("PLAYER") } }, { toTeamId: { in: ids("TEAM") } }, { fromTeamId: { in: ids("TEAM") } }] },
+    include: { player: true, fromTeam: true, toTeam: true },
+  });
+  for (const m of moves) {
+    await announce(
+      { type: "TRANSFER", dedupeKey: `transfer:${m.dedupeKey}`, title: `${m.player.shortName} is now at ${m.toTeam?.name}`, body: `Named in a matchday squad after leaving ${m.fromTeam?.name}.`, href: `/players/${m.player.slug}?tab=career` },
+      [{ entityType: "PLAYER", entityId: m.playerId }, ...[m.toTeamId, m.fromTeamId].flatMap((t) => (t ? [{ entityType: "TEAM" as const, entityId: t }] : []))],
+    );
+  }
 }

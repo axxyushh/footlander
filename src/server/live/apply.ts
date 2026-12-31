@@ -105,6 +105,19 @@ async function followUp(fixture: NonNullable<Awaited<ReturnType<typeof getFixtur
   if (fixture.status === "FINISHED" && !fixture.isReplay) {
     await archiveGoals(fixture);
     await scoreFixture(fixture.id);
+    await announceMilestones(fixture);
+  }
+}
+
+/** Every fiftieth recorded goal, told to people who watch the player. */
+async function announceMilestones(fixture: NonNullable<Awaited<ReturnType<typeof getFixture>>>): Promise<void> {
+  const today = await db.goal.groupBy({ by: ["scorerId"], where: { fixtureId: fixture.id, isOwnGoal: false, scorerId: { not: null } }, _count: true });
+  for (const { scorerId, _count: scored } of today) {
+    const total = await db.goal.count({ where: { scorerId, isOwnGoal: false } });
+    const mark = Math.floor(total / 50) * 50;
+    if (mark === 0 || total - scored >= mark) continue;
+    const player = await db.player.findUniqueOrThrow({ where: { id: scorerId! } });
+    await announce({ type: "MILESTONE", dedupeKey: `milestone:${player.id}:goals:${mark}`, title: `${player.shortName} reaches ${mark} goals`, body: "Counted across every competition Footlander holds.", href: `/players/${player.slug}` }, [{ entityType: "PLAYER", entityId: player.id }]);
   }
 }
 
