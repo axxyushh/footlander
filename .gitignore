@@ -21,3 +21,4 @@ src/generated/
 playwright-report/
 test-results/
 .sentryclirc
+public/flags/

@@ -1,26 +1,187 @@
 @import "tailwindcss";
+@import "@fontsource-variable/jost";
+@import "@fontsource-variable/figtree";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+/*
+ * Footlander design tokens.
+ * Floodlit night match: charcoal stands, pitch green for structure, electric lime only for
+ * what is live, selected or primary. Amber always means "not real-time or not real data".
+ */
+@theme {
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+  --color-white: #ffffff;
+  --color-black: #000000;
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
+  --color-canvas: #101312;
+  --color-surface: #171b19;
+  --color-raised: #202623;
+  --color-line: #2d3531;
+  --color-line-strong: #47524c;
+  --color-text: #f1f4ef;
+  --color-soft: #c3ccc6;
+  --color-muted: #98a59e;
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+  --color-pitch: #2f9e5c;
+  --color-pitch-deep: #14402a;
+  --color-pitch-ink: #0e2419;
+  --color-lime: #c8f031;
+  --color-lime-ink: #1a2200;
+  --color-amber: #f5b740;
+  --color-amber-ink: #2b1d02;
+  --color-red: #f4645c;
+  --color-sky: #73b9ea;
+  --color-violet: #b79cf0;
+
+  --font-display: "Jost Variable", "Futura", "Century Gothic", sans-serif;
+  --font-sans: "Figtree Variable", "Avenir Next", system-ui, sans-serif;
+
+  --radius-control: 5px;
+  --radius-panel: 8px;
+
+  --shadow-pop: 0 18px 50px -12px rgb(0 0 0 / 0.75);
+
+  --animate-live: live 1.6s ease-in-out infinite;
+  @keyframes live {
+    50% {
+      opacity: 0.35;
+    }
+  }
+  --animate-shimmer: shimmer 1.6s linear infinite;
+  @keyframes shimmer {
+    to {
+      background-position: -200% 0;
+    }
+  }
+  --animate-draw: draw 0.9s ease-out both;
+  @keyframes draw {
+    from {
+      stroke-dashoffset: 1;
+    }
+    to {
+      stroke-dashoffset: 0;
+    }
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+@layer base {
+  html {
+    color-scheme: dark;
+    scroll-padding-top: 5rem;
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    background: var(--color-canvas);
+    color: var(--color-text);
+    font-family: var(--font-sans);
+    font-size: 1rem;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: clip;
+  }
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+    line-height: 1.12;
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
+  }
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+  button,
+  select,
+  summary,
+  [role="button"] {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: not-allowed;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-lime);
+    outline-offset: 2px;
+    border-radius: 3px;
+  }
+  ::selection {
+    background: var(--color-lime);
+    color: var(--color-lime-ink);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+@utility wrap {
+  margin-inline: auto;
+  width: 100%;
+  max-width: 84rem;
+  padding-inline: 1rem;
+  @variant sm {
+    padding-inline: 1.5rem;
+  }
+  @variant lg {
+    padding-inline: 2.5rem;
+  }
+}
+
+@utility link {
+  text-decoration: underline;
+  text-decoration-color: var(--color-line-strong);
+  text-underline-offset: 0.2em;
+  transition: text-decoration-color 0.15s;
+  &:hover {
+    text-decoration-color: var(--color-lime);
+  }
+}
+
+/* Wide tables scroll inside their own box. The page itself never scrolls sideways. */
+@utility scroll-x {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-line-strong) transparent;
+}
+
+@layer components {
+  .data-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.9375rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .data-table th {
+    padding: 0.5rem 0.625rem;
+    text-align: right;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    color: var(--color-muted);
+    border-bottom: 1px solid var(--color-line-strong);
+    white-space: nowrap;
+  }
+  .data-table td {
+    padding: 0.625rem;
+    text-align: right;
+    border-bottom: 1px solid var(--color-line);
+    white-space: nowrap;
+  }
+  .data-table :is(th, td).text-start {
+    text-align: left;
+  }
+  .data-table tbody tr:hover {
+    background: var(--color-surface);
+  }
 }
