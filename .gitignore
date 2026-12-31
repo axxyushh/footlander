@@ -1,0 +1,23 @@
+node_modules/
+.next/
+out/
+build/
+coverage/
+next-env.d.ts
+*.tsbuildinfo
+.DS_Store
+*.pem
+npm-debug.log*
+
+# secrets
+.env
+.env.*
+!.env.example
+.clerk/
+
+# generated code and downloaded datasets (never commit provider data)
+src/generated/
+.data/
+playwright-report/
+test-results/
+.sentryclirc
