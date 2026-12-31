@@ -88,9 +88,31 @@ export async function ingestStatsbomb(pairs: string[] = STATSBOMB_DEFAULT, force
         }),
       );
       const teams = await store.teams(teamRecords);
+      const T = (id: number) => teams.get(String(id))!;
 
       const lineups = new Map<number, SbLineup[]>();
       await pool(matches, 8, async (m) => lineups.set(m.match_id, (await get<SbLineup[]>(`lineups/${m.match_id}.json`)).data));
+      const records: FixtureRecord[] = matches.map((m) => ({
+        externalId: String(m.match_id),
+        competitionId,
+        seasonId,
+        kickoffAt: new Date(`${m.match_date}T${(m.kick_off ?? "12:00:00").slice(0, 8)}Z`),
+        // Local kick-off time without a zone, so only the date can be trusted.
+        kickoffExact: false,
+        status: "FINISHED" as FixtureStatus,
+        homeTeamId: T(m.home_team.home_team_id),
+        awayTeamId: T(m.away_team.away_team_id),
+        homeGoals: m.home_score,
+        awayGoals: m.away_score,
+        stage: national ? m.competition_stage.name : null,
+        matchday: m.match_week,
+        venue: m.stadium?.name,
+        referee: m.referee?.name,
+      }));
+      const { ids } = await store.fixtures(records);
+      const hints = await store.lineupHints(
+        matches.flatMap((m) => lineups.get(m.match_id)!.flatMap((side) => side.lineup.map((l) => ({ externalId: String(l.player_id), fixtureId: ids.get(String(m.match_id))!, teamId: T(side.team_id), shirt: l.jersey_number })))),
+      );
       const people = new Map<number, PlayerRecord & { votes: Map<string, number> }>();
       for (const side of [...lineups.values()].flat()) {
         const teamName = teamRecords.find((t) => t.externalId === String(side.team_id))!.name;
@@ -117,33 +139,15 @@ export async function ingestStatsbomb(pairs: string[] = STATSBOMB_DEFAULT, force
           const ranked = [...votes].sort((a, b) => b[1] - a[1]).map(([p]) => p);
           return { ...r, positionGroup: positionGroup(ranked[0]), primaryPosition: ranked[0] ? plainPosition(ranked[0]) : null, otherPositions: [...new Set(ranked.slice(1).map(plainPosition))].filter((p) => p !== plainPosition(ranked[0]!)).slice(0, 2) };
         }),
+        hints,
       );
       const P = (id: number | null) => (id === null ? null : (players.get(String(id)) ?? null));
-      const T = (id: number) => teams.get(String(id))!;
       if (national) {
         for (const side of [...lineups.values()].flat()) {
           await db.player.updateMany({ where: { id: { in: side.lineup.map((l) => P(l.player_id)!).filter(Boolean) }, nationalTeamId: null }, data: { nationalTeamId: T(side.team_id) } });
         }
       }
 
-      const records: FixtureRecord[] = matches.map((m) => ({
-        externalId: String(m.match_id),
-        competitionId,
-        seasonId,
-        kickoffAt: new Date(`${m.match_date}T${(m.kick_off ?? "12:00:00").slice(0, 8)}Z`),
-        // Local kick-off time without a zone, so only the date can be trusted.
-        kickoffExact: false,
-        status: "FINISHED" as FixtureStatus,
-        homeTeamId: T(m.home_team.home_team_id),
-        awayTeamId: T(m.away_team.away_team_id),
-        homeGoals: m.home_score,
-        awayGoals: m.away_score,
-        stage: national ? m.competition_stage.name : null,
-        matchday: m.match_week,
-        venue: m.stadium?.name,
-        referee: m.referee?.name,
-      }));
-      const { ids } = await store.fixtures(records);
       const state = new Map((await db.fixture.findMany({ where: { id: { in: records.map((r) => ids.get(r.externalId)!) } }, include: { actions: { where: { sourceKey: "statsbomb" }, take: 1, select: { id: true } } } })).map((f) => [f.id, f]));
 
       await pool(matches, 4, async (m) => {

@@ -25,7 +25,7 @@ export async function deriveSeasonTotals(seasonId: number, sourceKey: ProviderKe
       WHERE f."seasonId" = ${seasonId} AND NOT f."isReplay" AND f.status = 'FINISHED'
       GROUP BY 1, 2, 3
     ), packed AS (
-      SELECT "playerId", "teamId", jsonb_object_agg(key, round(total, 3)) AS metrics FROM metric GROUP BY 1, 2
+      SELECT "playerId", "teamId", jsonb_object_agg(key, trim_scale(round(total, 3))) AS metrics FROM metric GROUP BY 1, 2
     ), core AS (
       SELECT m."playerId", m."teamId",
         count(*) FILTER (WHERE m.started OR m."minuteOn" IS NOT NULL)::int AS appearances,

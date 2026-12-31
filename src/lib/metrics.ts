@@ -26,7 +26,7 @@ export const METRICS: MetricDef[] = [
   { key: "minutes", label: "Minutes played", short: "Mins", group: "Playing time", kind: "count", decimals: 0 },
 
   { key: "goals", label: "Goals", short: "G", group: "Shooting", kind: "count", decimals: 0, only: OUTFIELD },
-  { key: "xg", label: "Expected goals (xG)", short: "xG", group: "Shooting", kind: "count", decimals: 2, only: OUTFIELD, help: "How many goals an average player would score from the same shots." },
+  { key: "xg", label: "Expected goals (xG)", short: "xG", group: "Shooting", kind: "count", decimals: 2, only: OUTFIELD, help: "How many goals an average player would score from the same shots. A few shots have no recorded location and are not counted." },
   { key: "shots", label: "Shots", short: "Shots", group: "Shooting", kind: "count", decimals: 0, only: OUTFIELD },
   { key: "shotsOnTarget", label: "Shots on target", short: "SoT", group: "Shooting", kind: "count", decimals: 0, only: OUTFIELD },
   { key: "shotAccuracy", label: "Shot accuracy", short: "Shot %", group: "Shooting", kind: "rate", decimals: 0, ratio: ["shotsOnTarget", "shots"], only: OUTFIELD },

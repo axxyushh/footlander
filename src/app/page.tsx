@@ -1,69 +1,72 @@
-import Image from "next/image";
+import Link from "next/link";
+import { FixtureRow } from "@/components/match/fixture-row";
+import { BuildUp } from "@/components/pitch/build-up";
+import { PlayerCard } from "@/components/players/player-card";
+import { buttonVariants } from "@/components/ui/button";
+import { Section } from "@/components/ui/page";
+import { EmptyState } from "@/components/ui/states";
+import { formatDay, formatMinute, formatNumber, seasonText } from "@/lib/format";
+import { getViewer } from "@/server/auth/viewer";
+import { homeData } from "@/server/queries/home";
+import { watched } from "@/server/queries/watchlist";
 
-export default function Home() {
+export default async function Home() {
+  const [{ live, next, latest, scorers, season, counts, feature }, viewer] = await Promise.all([homeData(), getViewer()]);
+  const watching = await watched(viewer?.id, "PLAYER", scorers.map((p) => p.id));
+  const matches = live.length ? live : next;
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
+    <>
+      <div className="border-b border-line">
+        <div className="wrap grid items-center gap-8 py-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-12 lg:py-14">
+          <div>
+            <h1 className="text-5xl font-semibold tracking-tight sm:text-6xl">Beyond The Game.</h1>
+            <p className="mt-5 max-w-md text-lg text-soft">
+              {counts.players > 0
+                ? `${formatNumber(counts.players)} players, ${formatNumber(counts.matches)} matches and ${formatNumber(counts.goals)} goals, from the first World Cup to this season. Every number names its source.`
+                : "Players, matches, goals and transfers, with every number traced to its source."}
+            </p>
+            <div className="mt-7 flex flex-wrap gap-3">
+              <Link href="/players" className={buttonVariants()}>Find a player</Link>
+              <Link href="/live" className={buttonVariants({ variant: "secondary" })}>See matches</Link>
+            </div>
+          </div>
+          {feature ? (
+            <figure className="min-w-0">
+              <BuildUp steps={feature.steps} />
+              <figcaption className="mt-3 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
+                <span>
+                  <Link href={`/goals/${feature.goal.id}`} className="link font-semibold">
+                    {feature.goal.scorerName}, {formatMinute(feature.goal.minute, feature.goal.addedMinute)}
+                  </Link>{" "}
+                  <span className="text-soft">
+                    {feature.goal.fixture.homeTeam.name} {feature.goal.fixture.homeGoals}–{feature.goal.fixture.awayGoals} {feature.goal.fixture.awayTeam.name}
+                  </span>
+                </span>
+                <span className="text-sm text-muted">Goal of the day. {feature.goal.competition.name}, {formatDay(String(feature.goal.scoredOn))}</span>
+              </figcaption>
+            </figure>
+          ) : null}
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+      </div>
+      <div className="wrap">
+        <div className="grid gap-x-12 lg:grid-cols-2">
+          <Section title={live.length ? "Playing now" : "Next matches"} aside={<Link href="/live" className="link text-soft">All matches</Link>}>
+            {matches.length ? matches.map((f) => <FixtureRow key={f.id} f={f} showDate showCompetition />) : <EmptyState title="No upcoming matches">The loaded competitions have no scheduled matches.</EmptyState>}
+          </Section>
+          <Section title="Latest results" aside={<Link href="/competitions" className="link text-soft">All competitions</Link>}>
+            {latest.length ? latest.map((f) => <FixtureRow key={f.id} f={f} showDate showCompetition />) : <EmptyState title="No results yet">Load a data source to see results here. The README explains how.</EmptyState>}
+          </Section>
         </div>
-      </main>
-    </div>
+        {scorers.length ? (
+          <Section title={season ? `Leading scorers, ${seasonText(season)}` : "Leading scorers"} aside={<Link href={`/players${season ? `?season=${season}` : ""}`} className="link text-soft">All players</Link>}>
+            <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+              {scorers.map((p) => (
+                <PlayerCard key={p.id} player={p} watching={watching.has(p.id)} signedIn={Boolean(viewer)} period={season ? seasonText(season) : "all seasons"} />
+              ))}
+            </div>
+          </Section>
+        ) : null}
+      </div>
+    </>
   );
 }

@@ -428,10 +428,10 @@ const PLAYER_KEYS = {
 const KEEPER_KEYS = { saves: "saves", goals_conceded: "goalsConceded" };
 
 async function loadPlayerSeasons(sqlite: DatabaseSync, seasonId: Map<number, number>, yearOf: Map<number, number>, seasonList: string, P: Lookup, T: Lookup): Promise<number> {
-  // xG is only a season total when nearly every shot in that season was located and rated.
+  // The source rates only shots it could locate. Below nine in ten, a season total would mislead.
   const covered = new Set(
     (sqlite
-      .prepare(`select m.season_id from shots s join matches m using(match_id) where m.season_id in (${seasonList}) group by 1 having avg(s.xg is not null) > 0.97 and avg(s.layer = 'tracked') > 0.8`)
+      .prepare(`select m.season_id from shots s join matches m using(match_id) where m.season_id in (${seasonList}) group by 1 having avg(s.xg is not null) >= 0.9`)
       .all() as Row[]).map((r) => Number(r.season_id)),
   );
   const xg = new Map<string, number>();
@@ -493,11 +493,20 @@ async function loadPlayerSeasons(sqlite: DatabaseSync, seasonId: Map<number, num
       sourceKey: "11footy",
     });
   }
-  // Totals are cheap to rebuild and change weekly, so the whole competition is replaced atomically.
+  // Upsert, so metrics another provider added to the same row survive. Rows that are gone are removed.
+  const startedAt = new Date();
   await db.$transaction(
     async (tx) => {
-      await tx.playerSeasonStats.deleteMany({ where: { seasonId: { in: [...seasonId.values()] }, sourceKey: "11footy" } });
-      for (const part of chunk([...merged.values()], 2_000)) await tx.playerSeasonStats.createMany({ data: part, skipDuplicates: true });
+      for (const part of chunk([...merged.values()], 2_000)) {
+        await tx.$executeRaw`
+          INSERT INTO "PlayerSeasonStats" ("playerId", "teamId", "seasonId", "startYear", appearances, starts, minutes, goals, assists, "yellowCards", "redCards", metrics, "sourceKey", "updatedAt")
+          SELECT x."playerId", x."teamId", x."seasonId", x."startYear", x.appearances, x.starts, x.minutes, x.goals, x.assists, x."yellowCards", x."redCards", x.metrics, '11footy', ${startedAt}
+          FROM jsonb_to_recordset(${JSON.stringify(part)}::jsonb) AS x("playerId" int, "teamId" int, "seasonId" int, "startYear" int, appearances int, starts int, minutes int, goals int, assists int, "yellowCards" int, "redCards" int, metrics jsonb)
+          ON CONFLICT ("playerId", "teamId", "seasonId") DO UPDATE SET
+            appearances = excluded.appearances, starts = excluded.starts, minutes = excluded.minutes, goals = excluded.goals, assists = excluded.assists,
+            "yellowCards" = excluded."yellowCards", "redCards" = excluded."redCards", metrics = "PlayerSeasonStats".metrics || excluded.metrics, "sourceKey" = '11footy', "updatedAt" = excluded."updatedAt"`;
+      }
+      await tx.playerSeasonStats.deleteMany({ where: { seasonId: { in: [...seasonId.values()] }, sourceKey: "11footy", updatedAt: { lt: startedAt } } });
     },
     { timeout: 180_000 },
   );

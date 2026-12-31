@@ -39,39 +39,23 @@ export async function ingestFjelstul(refresh = false): Promise<Record<string, nu
       }
     }
     // Men's and women's sides share one ID in the source, so the gender goes into ours.
-    const teamKey = (tournament: string, team: string) => `${team}:${seasons.get(tournament)!.women ? "W" : "M"}`;
+    // "Yugoslavia" in 1998 was the new federal republic, not the state that played until 1990.
+    const newYugoslavia = (tournament: string, name: string) => name === "Yugoslavia" && Number(tournament.slice(-4)) >= 1994;
+    const yugoslavia = matches.flatMap((m) => [[m.home_team_id, m.home_team_name], [m.away_team_id, m.away_team_name]]).find(([, n]) => n === "Yugoslavia")?.[0];
+    const teamKey = (tournament: string, team: string) => `${team}:${seasons.get(tournament)!.women ? "W" : "M"}${team === yugoslavia && newYugoslavia(tournament, "Yugoslavia") ? ":FR" : ""}`;
+    const nameIn = (tournament: string, name: string) => (newYugoslavia(tournament, name) ? "FR Yugoslavia" : name);
     const teams = await store.teams(
       matches.flatMap((m) =>
         (["home", "away"] as const).map((s) => ({
           externalId: teamKey(m.tournament_id!, m[`${s}_team_id`]!),
-          name: m[`${s}_team_name`]!,
+          name: nameIn(m.tournament_id!, m[`${s}_team_name`]!),
           kind: "NATIONAL" as const,
           gender: seasons.get(m.tournament_id!)!.women ? ("WOMEN" as const) : ("MEN" as const),
-          country: m[`${s}_team_name`]!,
+          country: nameIn(m.tournament_id!, m[`${s}_team_name`]!),
           countryCode: countryCode(m[`${s}_team_name`]!),
         })),
       ),
     );
-
-    const lastSquad = new Map<string, Row>();
-    for (const s of squads) lastSquad.set(s.player_id!, s);
-    const players = await store.playersFrom(
-      [...lastSquad.values()].map((s): PlayerRecord => {
-        const p = people.get(s.player_id!)!;
-        const given = known(p.given_name);
-        return {
-          externalId: s.player_id!,
-          fullName: given ? `${given} ${p.family_name}` : p.family_name!,
-          gender: p.female === "1" ? "WOMEN" : "MEN",
-          birthDate: /^\d{4}-\d{2}-\d{2}$/.test(p.birth_date!) ? p.birth_date : null,
-          nationality: s.team_name,
-          nationalityCode: countryCode(s.team_name),
-          positionGroup: GROUPS[s.position_code!] ?? null,
-          wikipediaUrl: known(p.player_wikipedia_link),
-        };
-      }),
-    );
-    const P = (id: string | undefined) => players.get(id ?? "") ?? null;
 
     const byMatch = new Map(matches.map((m) => [m.match_id!, m]));
     const records = matches.map((m): FixtureRecord => {
@@ -95,6 +79,32 @@ export async function ingestFjelstul(refresh = false): Promise<Record<string, nu
       };
     });
     const { ids } = await store.fixtures(records);
+    const appearances = await load("player_appearances");
+    const hints = await store.lineupHints(
+      appearances.map((a) => ({ externalId: a.player_id!, fixtureId: ids.get(a.match_id!)!, teamId: teams.get(teamKey(a.tournament_id!, a.team_id!))!, shirt: Number(a.shirt_number) || null })),
+    );
+
+    const lastSquad = new Map<string, Row>();
+    for (const s of squads) lastSquad.set(s.player_id!, s);
+    const players = await store.playersFrom(
+      [...lastSquad.values()].map((s): PlayerRecord => {
+        const p = people.get(s.player_id!)!;
+        const given = known(p.given_name);
+        return {
+          externalId: s.player_id!,
+          fullName: given ? `${given} ${p.family_name}` : p.family_name!,
+          gender: p.female === "1" ? "WOMEN" : "MEN",
+          birthDate: /^\d{4}-\d{2}-\d{2}$/.test(p.birth_date!) ? p.birth_date : null,
+          nationality: s.team_name,
+          nationalityCode: countryCode(s.team_name),
+          positionGroup: GROUPS[s.position_code!] ?? null,
+          wikipediaUrl: known(p.player_wikipedia_link),
+        };
+      }),
+      hints,
+    );
+    const P = (id: string | undefined) => players.get(id ?? "") ?? null;
+
     const fixtures = new Map((await db.fixture.findMany({ where: { id: { in: [...ids.values()] } }, include: { goals: { take: 1, select: { sourceKey: true } } } })).map((f) => [f.id, f]));
     const mine = priorityOf("fjelstul");
 
@@ -140,7 +150,6 @@ export async function ingestFjelstul(refresh = false): Promise<Record<string, nu
     }
 
     // Appearances exist from 1970. The source has no minutes, so none are claimed.
-    const appearances = await load("player_appearances");
     const goalCount = new Map<string, number>();
     for (const g of goals) if (g.own_goal !== "1") goalCount.set(`${g.match_id}:${g.player_id}`, (goalCount.get(`${g.match_id}:${g.player_id}`) ?? 0) + 1);
     const lineups = appearances.flatMap((a): Prisma.PlayerMatchStatsCreateManyInput[] => {

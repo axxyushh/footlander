@@ -34,6 +34,12 @@
   --color-sky: #73b9ea;
   --color-violet: #b79cf0;
 
+  /* Chart series, in fixed order. Checked for colour-blind separation on the canvas colour. */
+  --color-series-1: #3aa364;
+  --color-series-2: #4f9be0;
+  --color-series-3: #d08a2a;
+  --color-series-4: #a57be8;
+
   --font-display: "Jost Variable", "Futura", "Century Gothic", sans-serif;
   --font-sans: "Figtree Variable", "Avenir Next", system-ui, sans-serif;
 
@@ -157,6 +163,43 @@
 }
 
 @layer components {
+  /* Player card. One pointer handler writes --rx and --ry; the layers do the rest. */
+  .tilt {
+    perspective: 900px;
+  }
+  .tilt-body {
+    transform: rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+    transform-style: preserve-3d;
+    transition: transform 0.35s cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+  .tilt[data-active] .tilt-body {
+    transition-duration: 0.08s;
+  }
+  .tilt-near {
+    transform: translateZ(28px);
+  }
+  .tilt-far {
+    transform: translateZ(10px);
+  }
+  .tilt-light {
+    background: radial-gradient(circle at var(--lx, 50%) var(--ly, 0%), rgb(255 255 255 / 0.16), transparent 55%);
+    opacity: 0;
+    transition: opacity 0.25s;
+  }
+  .tilt[data-active] .tilt-light {
+    opacity: 1;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .tilt-body,
+    .tilt-near,
+    .tilt-far {
+      transform: none;
+    }
+    .tilt-light {
+      display: none;
+    }
+  }
+
   .data-table {
     width: 100%;
     border-collapse: collapse;
@@ -177,6 +220,9 @@
     text-align: right;
     border-bottom: 1px solid var(--color-line);
     white-space: nowrap;
+  }
+  .data-table tbody th {
+    border-bottom-color: var(--color-line);
   }
   .data-table :is(th, td).text-start {
     text-align: left;

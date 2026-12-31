@@ -4,7 +4,7 @@ import { db } from "../db";
 import { logger } from "../logger";
 import type { CompetitionDef } from "../providers/competitions";
 import { PROVIDERS, priorityOf, type ProviderInfo, type ProviderKey } from "../providers/registry";
-import { compareTeamNames, resolvePerson, teamKey, type PersonRecord } from "./identity";
+import { compareTeamNames, plausibleSpelling, resolvePerson, teamKey, type PersonRecord } from "./identity";
 
 const BATCH = 1_000;
 
@@ -223,13 +223,14 @@ export class IngestStore {
         saved.push({ externalId: r.externalId, internalId: hit.id, method: `team name, ${best!.how}`, confidence: best!.how === "exact" ? 0.98 : best!.how === "core" ? 0.95 : 0.9 });
         continue;
       }
-      const name = r.name.trim();
-      const base = slugify(name) + (r.gender === "WOMEN" ? "-women" : "");
+      const plain = r.name.trim();
+      const name = r.gender === "WOMEN" ? `${plain} Women` : plain;
+      const base = slugify(name);
       const created = await db.team.create({
         data: {
           slug: await this.uniqueSlug("Team", base, r.country ? slugify(r.country) : null),
           name,
-          shortName: r.shortName?.trim() || name,
+          shortName: r.shortName?.trim() || plain,
           searchName: fold(name),
           kind: r.kind,
           gender: r.gender,
@@ -286,7 +287,25 @@ export class IngestStore {
     return this.players;
   }
 
-  async playersFrom(records: PlayerRecord[]): Promise<Map<string, number>> {
+  /**
+   * Finds players another provider already placed in the same match, team and shirt number.
+   * Only kept when every shared match agrees.
+   */
+  async lineupHints(entries: { externalId: string; fixtureId: number; teamId: number; shirt: number | null }[]): Promise<Map<string, number>> {
+    const rows = await db.playerMatchStats.findMany({
+      where: { fixtureId: { in: [...new Set(entries.map((e) => e.fixtureId))] }, shirtNumber: { not: null }, sourceKey: { not: this.provider } },
+      select: { fixtureId: true, teamId: true, shirtNumber: true, playerId: true },
+    });
+    const seat = new Map(rows.map((r) => [`${r.fixtureId}:${r.teamId}:${r.shirtNumber}`, r.playerId]));
+    const votes = new Map<string, Set<number>>();
+    for (const e of entries) {
+      const player = seat.get(`${e.fixtureId}:${e.teamId}:${e.shirt}`);
+      if (player) votes.set(e.externalId, (votes.get(e.externalId) ?? new Set()).add(player));
+    }
+    return new Map([...votes].flatMap(([id, set]) => (set.size === 1 ? [[id, [...set][0]!] as const] : [])));
+  }
+
+  async playersFrom(records: PlayerRecord[], hints: Map<string, number> = new Map()): Promise<Map<string, number>> {
     const map = await this.mapping("PLAYER");
     const fresh = [...new Map(records.map((r) => [r.externalId, r])).values()].filter((r) => !map.has(r.externalId));
     if (fresh.length === 0) return map;
@@ -307,10 +326,22 @@ export class IngestStore {
         for (const list of lists.slice(0, 2)) for (const p of list.slice(0, 400)) pool.add(p);
       }
       const candidates = [...pool].filter(
-        // Within one provider, different IDs mean different people unless name and birthday are identical.
-        (p) => p.sourceKey !== this.provider || (p.birthDate && p.birthDate === r.birthDate && fold(p.names[0]!) === fold(r.fullName)),
+        // Within one provider, different IDs mean different people unless the full name is identical and
+        // so is the birthday (or, when one record lacks a birthday, the country they have played for).
+        (p) =>
+          p.sourceKey !== this.provider ||
+          (fold(p.names[0]!) === fold(r.fullName) &&
+            (p.birthDate && r.birthDate ? p.birthDate === r.birthDate : Boolean(r.nationality) && p.nationality === r.nationality && fold(r.fullName).includes(" "))),
       );
-      const result = resolvePerson(person, candidates);
+      const seat = idx.byId.get(hints.get(r.externalId) ?? -1);
+      const seated =
+        seat !== undefined &&
+        seat.gender === r.gender &&
+        !(seat.birthDate && r.birthDate && seat.birthDate !== r.birthDate) &&
+        plausibleSpelling(person.names, seat.names);
+      const result = seated
+        ? { kind: "match" as const, target: seat, score: 0.97, reasons: ["same match, team and shirt number"] }
+        : resolvePerson(person, candidates);
       if (result.kind === "match") {
         const target = result.target;
         saved.push({ externalId: r.externalId, internalId: target.id, method: result.reasons.join(", "), confidence: result.score });
