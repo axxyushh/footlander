@@ -177,7 +177,8 @@ export async function ingestElevenfooty(options: ElevenfootyOptions): Promise<Re
           .prepare(
             `select t.*, v.name venue, v.capacity, (t.team_id in (select home_team_id from matches m join seasons s using(season_id) where s.competition_id in (${list})
                union select away_team_id from matches m join seasons s using(season_id) where s.competition_id in (${list}))) used
-             from teams t left join (select home_team_id, max(venue_id) venue_id from venues group by 1) hv on hv.home_team_id = t.team_id left join venues v on v.venue_id = hv.venue_id`,
+             from teams t left join (select home_team_id, venue_id, max(local_date) from matches where venue_id is not null and neutral_venue = 0 and status = 'played' group by 1) hv on hv.home_team_id = t.team_id
+             left join venues v on v.venue_id = hv.venue_id`,
           )
           .all() as Row[];
         for (const t of rows) {
@@ -203,6 +204,9 @@ export async function ingestElevenfooty(options: ElevenfootyOptions): Promise<Re
         }
       }
       const teams = await store.teams([...teamRecords.values()]);
+
+      const grounds = [...teamRecords.values()].filter((t) => t.stadium).map((t) => ({ id: teams.get(t.externalId), stadium: t.stadium, capacity: t.stadiumCapacity }));
+      await db.$executeRaw`UPDATE "Team" t SET stadium = x.stadium, "stadiumCapacity" = x.capacity FROM jsonb_to_recordset(${JSON.stringify(grounds)}::jsonb) AS x(id int, stadium text, capacity int) WHERE t.id = x.id AND t."sourceKey" = '11footy'`;
 
       // Players.
       const playerRecords: PlayerRecord[] = [];

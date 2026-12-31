@@ -167,8 +167,10 @@ export default async function PlayerPage({ params, searchParams }: Props) {
     const groups = [...new Set(metrics.map((m) => m.group))];
     const years = [...new Map(all.filter((r) => inScope(r, { ...scope, season: undefined })).map((r) => [r.startYear, 0])).keys()].sort((a, b) => a - b);
     const chart = years.map((y) => {
-      const line = sumRows(all.filter((r) => inScope(r, { ...scope, season: y }))).line;
-      return { name: yearText(y), goals: line.goals ?? 0, assists: line.assists ?? null, xg: line.xg ?? null, cleanSheets: line.cleanSheets ?? null };
+      const { line, partial } = sumRows(all.filter((r) => inScope(r, { ...scope, season: y })));
+      // xG for the league alone beside goals from every competition would look like overperformance.
+      const whole = (key: string) => (partial.includes(key) ? null : (line[key] ?? null));
+      return { name: yearText(y), goals: line.goals ?? 0, assists: whole("assists"), xg: whole("xg"), cleanSheets: line.cleanSheets ?? null };
     });
     const series = keeper ? [{ key: "cleanSheets", label: "Clean sheets" }] : [{ key: "goals", label: "Goals" }, ...(chart.some((c) => c.xg !== null) ? [{ key: "xg", label: "Expected goals" }] : []), ...(chart.some((c) => c.assists !== null) ? [{ key: "assists", label: "Assists" }] : [])];
     const reference = [...rows].filter((r) => r.minutes).sort((a, b) => b.startYear - a.startYear || b.minutes! - a.minutes!)[0];
@@ -208,6 +210,7 @@ export default async function PlayerPage({ params, searchParams }: Props) {
         </Section>
         {chart.length > 1 ? (
           <Section title={keeper ? "Clean sheets by season" : "Goal contributions by season"}>
+            {series.some((x) => x.key === "xg") && chart.some((c) => c.xg === null) ? <p className="mb-3 text-sm text-muted">Expected goals appear only for seasons where every competition in the selection has them. Choose one league to see more.</p> : null}
             <SeasonBars data={chart} series={series} label={`${series.map((s) => s.label).join(", ")} for ${player!.fullName} by season`} />
           </Section>
         ) : null}

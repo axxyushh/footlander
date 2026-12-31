@@ -208,11 +208,11 @@ function Card(props: Card3DProps & { onReady: () => void }) {
       </mesh>
       <mesh position-z={0.046}>
         <shapeGeometry args={[useMemo(() => rounded(W - 0.05, H - 0.05, 0.14), [])]} onUpdate={(geo) => remapUv(geo)} />
-        <meshPhysicalMaterial map={front} roughness={0.42} clearcoat={0.7} clearcoatRoughness={0.22} />
+        <meshPhysicalMaterial map={front} roughness={0.7} clearcoat={0.2} clearcoatRoughness={0.35} />
       </mesh>
       <mesh position-z={-0.046} rotation-y={Math.PI}>
         <shapeGeometry args={[useMemo(() => rounded(W - 0.05, H - 0.05, 0.14), [])]} onUpdate={(geo) => remapUv(geo)} />
-        <meshPhysicalMaterial map={back} roughness={0.5} clearcoat={0.5} />
+        <meshPhysicalMaterial map={back} roughness={0.5} clearcoat={0.15} />
       </mesh>
     </group>
   );
@@ -229,7 +229,7 @@ function remapUv(geometry: { attributes: Record<string, unknown> }) {
 export default function Card3D({ active, onReady, ...card }: Card3DProps & { active: boolean; onReady: () => void }) {
   return (
     <Canvas flat aria-label={`3D card for ${card.name}. Drag to turn it, tap to flip it.`} role="img" dpr={[1, 1.75]} frameloop={active ? "always" : "never"} camera={{ position: [0, 0, 6.3], fov: 36 }} gl={{ antialias: true, powerPreference: "low-power" }} className="cursor-grab active:cursor-grabbing">
-      <ambientLight intensity={2.1} />
+      <ambientLight intensity={2.4} />
       <directionalLight position={[2.5, 4, 5]} intensity={1.1} />
       <pointLight position={[-4, 2, 3]} intensity={7} color="#c8f031" />
       <pointLight position={[4, -3, 3]} intensity={6} color="#2f9e5c" />

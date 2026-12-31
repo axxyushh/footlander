@@ -17,3 +17,8 @@ export function withParams(path: string, current: Record<string, string | string
 export type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
 export const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) || undefined;
+
+/** Search params as plain strings, taking the first of any repeated key. */
+export async function plainParams(searchParams: SearchParams): Promise<Record<string, string | undefined>> {
+  return Object.fromEntries(Object.entries(await searchParams).map(([k, v]) => [k, first(v)]));
+}

@@ -16,7 +16,10 @@ async function dataVersion(): Promise<string> {
 /** Called after an ingest. Every cached read misses from then on; old keys expire on their own. */
 export async function bumpDataVersion(): Promise<void> {
   const client = redis();
-  if (client) await client.incr(VERSION_KEY).catch(() => undefined);
+  if (!client) return;
+  // A script may call this moments after the connection was opened.
+  for (let i = 0; client.status !== "ready" && i < 30; i++) await new Promise((r) => setTimeout(r, 100));
+  await client.incr(VERSION_KEY).catch((err: unknown) => logger.warn({ err }, "cache not cleared, old pages expire on their own"));
 }
 
 /**
