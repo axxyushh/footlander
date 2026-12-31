@@ -28,3 +28,10 @@ export function createRedis(): Redis {
   client.on("error", (err: Error) => logger.warn({ err: err.message }, "redis connection error"));
   return client;
 }
+
+/** The shared connection once it can take commands, or null after a short wait. For scripts and workers. */
+export async function readyRedis(waitMs = 3_000): Promise<Redis | null> {
+  const client = redis();
+  for (let waited = 0; client && client.status !== "ready" && waited < waitMs; waited += 50) await new Promise((r) => setTimeout(r, 50));
+  return client?.status === "ready" ? client : null;
+}

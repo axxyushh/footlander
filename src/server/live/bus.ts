@@ -1,7 +1,7 @@
 import type { Redis } from "ioredis";
 import type { FixtureDto, LiveState } from "../queries/fixtures";
 import { env } from "@/lib/env";
-import { createRedis, redis } from "../redis";
+import { createRedis, readyRedis } from "../redis";
 
 export type LiveMessage = { kind: "match"; state: LiveState } | { kind: "score"; fixture: FixtureDto };
 
@@ -10,7 +10,7 @@ const ALL = "fl:live:all";
 
 /** Called by the worker after a snapshot is stored. */
 export async function publishState(state: LiveState): Promise<void> {
-  const client = redis();
+  const client = await readyRedis();
   if (!client) return;
   await client.publish(channelFor(state.fixture.id), JSON.stringify({ kind: "match", state } satisfies LiveMessage));
   await client.publish(ALL, JSON.stringify({ kind: "score", fixture: state.fixture } satisfies LiveMessage));
