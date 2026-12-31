@@ -81,7 +81,8 @@ export function DeleteAccount() {
           try {
             await api("/api/v1/me", { method: "DELETE", body: { confirm: "DELETE" } });
             await fetch("/api/v1/dev-session", { method: "DELETE" });
-            location.href = "/";
+            // A full load, so nothing of the deleted account stays in memory.
+            location.replace(new URL("/", location.origin));
           } catch (err) {
             toast(errorText(err), "bad");
           }

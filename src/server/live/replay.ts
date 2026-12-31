@@ -10,7 +10,6 @@ async function loadSource(fixtureId: number) {
   });
 }
 
-const GOALS = ["GOAL", "PENALTY_GOAL", "OWN_GOAL"];
 const effective = (e: { minute: number | null; addedMinute: number | null }) => e.minute ?? 0;
 
 /**

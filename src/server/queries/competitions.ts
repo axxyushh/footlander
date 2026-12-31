@@ -34,10 +34,8 @@ export interface Leader {
   appearances: number;
 }
 
-const COLUMNS = { goals: "goals", assists: "assists" } as const;
-
 /** One row per player, so someone who changed clubs mid-season is counted once. */
-export function seasonLeaders(seasonId: number, metric: keyof typeof COLUMNS, take = 10): Promise<Leader[]> {
+export function seasonLeaders(seasonId: number, metric: "goals" | "assists", take = 10): Promise<Leader[]> {
   return cached(`leaders:${seasonId}:${metric}:${take}`, 300, () =>
     metric === "goals"
       ? db.$queryRaw<Leader[]>`

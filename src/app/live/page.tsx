@@ -14,11 +14,13 @@ import { dayRange, listFixtures, listLive } from "@/server/queries/fixtures";
 
 export const metadata: Metadata = { title: "Live matches", description: "Live scores, and every fixture and result by day in your own time zone." };
 
+const today = (offset: number) => new Date(Date.now() + offset * 60_000).toISOString().slice(0, 10);
+
 export default async function LivePage({ searchParams }: { searchParams: SearchParams }) {
   const raw = await plainParams(searchParams);
   const offset = Math.max(-840, Math.min(840, Math.round(Number(raw.tz)) || 0));
   const explicit = /^\d{4}-\d{2}-\d{2}$/.test(raw.date ?? "") && !Number.isNaN(Date.parse(raw.date!));
-  const day = explicit ? raw.date! : new Date(Date.now() + offset * 60_000).toISOString().slice(0, 10);
+  const day = explicit ? raw.date! : today(offset);
   const range = dayRange(day, offset);
   const [live, fixtures] = await Promise.all([listLive(), listFixtures({ kickoffAt: range, isReplay: false }, { take: 200 })]);
   const groups = [...Map.groupBy(fixtures, (f) => f.competition.id).values()].sort((a, b) => a[0]!.competition.tier - b[0]!.competition.tier || a[0]!.competition.name.localeCompare(b[0]!.competition.name));
