@@ -17,6 +17,7 @@
     "db:studio": "prisma studio",
     "db:seed:demo": "tsx scripts/seed-demo.ts",
     "ingest": "tsx scripts/ingest.ts",
+    "fantasy:setup": "tsx scripts/fantasy-setup.ts",
     "worker": "tsx src/worker/index.ts",
     "replay": "tsx scripts/replay.ts",
     "licences:check": "tsx scripts/check-licences.ts",
