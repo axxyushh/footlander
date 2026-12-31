@@ -33,7 +33,7 @@ export default async function ComparePage({ searchParams }: { searchParams: Sear
     return (
       <div className="wrap">
         {header}
-        <EmptyState className="mt-8" title={chosen.length ? "Add one more player" : "Choose two players"} action={players.length >= 2 ? <Link className={buttonVariants({ variant: "secondary" })} href={`/compare?players=${players.slice(0, 2).map((p) => p.slug).join(",")}`}>Compare {players[0]!.name} and {players[1]!.name}</Link> : null}>
+        <EmptyState className="mt-8" title={chosen.length ? "Add one more player" : "Choose two players"} action={players.length >= 2 ? <Link className={buttonVariants({ variant: "secondary", className: "shrink whitespace-normal py-2" })} href={`/compare?players=${players.slice(0, 2).map((p) => p.slug).join(",")}`}>Compare {players[0]!.name} and {players[1]!.name}</Link> : null}>
           Search above, or start from the Compare button on any player.
         </EmptyState>
       </div>
@@ -108,11 +108,11 @@ export default async function ComparePage({ searchParams }: { searchParams: Sear
 
       <Section title="Percentiles within their own competition">
         {radarKeys.length >= 3 ? (
-          <div className="grid items-center gap-8 lg:grid-cols-2">
+          <div className="grid items-center gap-8 *:min-w-0 lg:grid-cols-2">
             <PercentileRadar names={names} data={radarKeys.map((m) => ({ metric: m.label.replace(" (xG)", "").replace(" (xA)", ""), ...Object.fromEntries(entries.map((e, i) => [`p${i}`, e.percentiles!.rows.find((r) => r.key === m.key)!.percentile])) }))} />
-            <div>
-              <table className="data-table"><thead><tr><th className="text-start">Per 90 percentile</th>{names.map((n) => <th key={n}>{surnameOf(n)}</th>)}</tr></thead>
-                <tbody>{radarKeys.map((m) => <tr key={m.key}><td className="text-start text-soft">{m.label}</td>{entries.map((e) => <td key={e.card.id}>{e.percentiles!.rows.find((r) => r.key === m.key)!.percentile}</td>)}</tr>)}</tbody></table>
+            <div className="min-w-0">
+              <div className="scroll-x" tabIndex={0} role="region" aria-label="Percentile table"><table className="data-table"><thead><tr><th className="text-start">Per 90 percentile</th>{names.map((n) => <th key={n}>{surnameOf(n)}</th>)}</tr></thead>
+                <tbody>{radarKeys.map((m) => <tr key={m.key}><td className="text-start text-soft">{m.label}</td>{entries.map((e) => <td key={e.card.id}>{e.percentiles!.rows.find((r) => r.key === m.key)!.percentile}</td>)}</tr>)}</tbody></table></div>
               <ul className="mt-4 space-y-1 text-sm text-muted">{entries.map((e) => <li key={e.card.id}>{e.card.name}: against {e.percentiles!.peers} {POSITION_LABEL[e.card.position ?? "MIDFIELDER"]!.toLowerCase()}s, {e.percentiles!.competition} {e.percentiles!.season}</li>)}</ul>
             </div>
           </div>

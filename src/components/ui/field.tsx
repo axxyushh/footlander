@@ -1,4 +1,4 @@
-import type { ComponentProps, ReactNode } from "react";
+import { cloneElement, useId, type ComponentProps, type ReactElement } from "react";
 import { cn } from "@/lib/utils";
 
 const control =
@@ -27,12 +27,21 @@ export function Select({ className, children, ...props }: ComponentProps<"select
   );
 }
 
-export function Field({ label, hint, children, className }: { label: string; hint?: string; children: ReactNode; className?: string }) {
+/** Label and control. Joined by ID, so the label's name does not also contain the control's value. */
+export function Field({ label, hint, children, className }: { label: string; hint?: string; children: ReactElement<{ id?: string; "aria-describedby"?: string }>; className?: string }) {
+  const generated = useId();
+  const id = children.props.id ?? generated;
   return (
-    <label className={cn("block min-w-0", className)}>
-      <span className="mb-1.5 block text-sm font-medium text-soft">{label}</span>
-      {children}
-      {hint ? <span className="mt-1 block text-sm text-muted">{hint}</span> : null}
-    </label>
+    <div className={cn("min-w-0", className)}>
+      <label htmlFor={id} className="mb-1.5 block text-sm font-medium text-soft">
+        {label}
+      </label>
+      {cloneElement(children, { id, ...(hint ? { "aria-describedby": `${id}-hint` } : {}) })}
+      {hint ? (
+        <span id={`${id}-hint`} className="mt-1 block text-sm text-muted">
+          {hint}
+        </span>
+      ) : null}
+    </div>
   );
 }

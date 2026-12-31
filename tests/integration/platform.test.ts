@@ -11,7 +11,8 @@ import { call } from "./helpers";
 let fixtureId = 0;
 
 beforeAll(async () => {
-  await db.user.deleteMany();
+  const tables = await db.$queryRaw<{ name: string }[]>`SELECT quote_ident(tablename) AS name FROM pg_tables WHERE schemaname = 'public' AND tablename <> '_prisma_migrations'`;
+  await db.$executeRawUnsafe(`TRUNCATE ${tables.map((t) => t.name).join(", ")} RESTART IDENTITY CASCADE`);
   await IngestStore.registerProviders();
   await seedDemo();
   await setupFantasyGame("demo-league");

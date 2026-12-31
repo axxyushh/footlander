@@ -18,7 +18,17 @@ export function PlayerFilterBar({ facets, params, total, teamName }: { facets: F
   const [q, setQ] = useState(params.q ?? "");
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
-  const set = (changes: Record<string, string | null>) => start(() => router.replace(withParams("/players", params, { ...changes, page: null }), { scroll: false }));
+  // The filters already asked for, which may be ahead of the page while it is loading. Building on
+  // `params` instead would drop the first of two quick changes.
+  const wanted = useRef(params);
+  useEffect(() => {
+    wanted.current = params;
+  }, [params]);
+  const go = (next: Params) => {
+    wanted.current = next;
+    start(() => router.replace(withParams("/players", next, {}), { scroll: false }));
+  };
+  const set = (changes: Record<string, string | null>) => go({ ...wanted.current, ...Object.fromEntries(Object.entries(changes).map(([k, v]) => [k, v || undefined])), page: undefined });
   const select = (key: string, label: string, options: [string, string][], any: string) => (
     <Field label={label}>
       <Select value={params[key] ?? ""} onChange={(e) => set({ [key]: e.target.value })}>
@@ -103,8 +113,9 @@ export function PlayerFilterBar({ facets, params, total, teamName }: { facets: F
             variant="ghost"
             size="small"
             onClick={() => {
+              clearTimeout(timer.current);
               setQ("");
-              start(() => router.replace("/players", { scroll: false }));
+              go({});
             }}
           >
             Clear filters
