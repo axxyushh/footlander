@@ -6,6 +6,8 @@ import { FixtureRow } from "@/components/match/fixture-row";
 import { Form, Standings } from "@/components/match/standings";
 import { kitColour } from "@/components/players/kit";
 import { Sources } from "@/components/provenance";
+import { FavouriteButton } from "@/components/teams/favourite-button";
+import { ClubStory } from "@/components/teams/club-story";
 import { Crest, Flag } from "@/components/ui/badges";
 import { LinkSelect } from "@/components/ui/link-select";
 import { Section, TabLinks } from "@/components/ui/page";
@@ -16,16 +18,16 @@ import { plainParams, withParams, type SearchParams } from "@/lib/utils";
 import { getViewer } from "@/server/auth/viewer";
 import { db } from "@/server/db";
 import { getStandings, listFixtures } from "@/server/queries/fixtures";
-import { getSquad, getTeam, getTeamSeasons } from "@/server/queries/teams";
+import { foundedIn, getSquad, getTeam, getTeamSeasons } from "@/server/queries/teams";
 import { watched } from "@/server/queries/watchlist";
 
 type Props = { params: Promise<{ slug: string }>; searchParams: SearchParams };
-const TABS = [["overview", "Overview"], ["squad", "Squad"], ["matches", "Matches"], ["history", "History"]] as const;
+const TABS = [["overview", "Overview"], ["about", "About"], ["squad", "Squad"], ["matches", "Matches"], ["history", "Seasons"]] as const;
 const LINES = [["GOALKEEPER", "Goalkeepers"], ["DEFENDER", "Defenders"], ["MIDFIELDER", "Midfielders"], ["FORWARD", "Forwards"], [null, "Position not recorded"]] as const;
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const t = await getTeam((await params).slug);
-  return t ? { title: t.name, description: `${t.name}: squad, form, fixtures, results, tables and past seasons.`, openGraph: { title: `${t.name} | Footlander` } } : { title: "Team not found" };
+  return t ? { title: t.name, description: `${t.name}: history, titles, squad, form, fixtures, results and past seasons.`, openGraph: { title: `${t.name} | Footlander` } } : { title: "Team not found" };
 }
 
 export default async function TeamPage({ params, searchParams }: Props) {
@@ -33,7 +35,9 @@ export default async function TeamPage({ params, searchParams }: Props) {
   if (!team) notFound();
   const raw = await plainParams(searchParams);
   const path = `/teams/${team.slug}`;
-  const tab = TABS.find(([t]) => t === raw.tab)?.[0] ?? "overview";
+  // National teams have no article here. Their honours are under Seasons.
+  const tabs = TABS.filter(([t]) => t !== "about" || team.kind === "CLUB");
+  const tab = tabs.find(([t]) => t === raw.tab)?.[0] ?? "overview";
   const viewer = await getViewer();
   const mine = { OR: [{ homeTeamId: team.id }, { awayTeamId: team.id }], isReplay: false };
   const [watching, seasons, follow, recent] = await Promise.all([
@@ -47,8 +51,8 @@ export default async function TeamPage({ params, searchParams }: Props) {
     return diff > 0 ? "W" : diff < 0 ? "L" : "D";
   }).join("");
   const facts = [
-    ["Country", team.kind === "CLUB" ? team.country : null], ["City", team.city], ["Founded", team.foundedYear ? String(team.foundedYear) : null],
-    ["Stadium", team.stadium ? `${team.stadium}${team.stadiumCapacity ? ` (${formatNumber(team.stadiumCapacity)})` : ""}` : null], ["Manager", team.managerName],
+    ["Country", team.kind === "CLUB" ? team.country : null], ["City", team.city], ["Founded", foundedIn(team)],
+    ["Stadium", team.stadium ? `${team.stadium}${team.stadiumCapacity ? ` (${formatNumber(team.stadiumCapacity)})` : ""}` : null], ["Manager", team.managerName ?? team.profile?.coach],
   ].filter(([, v]) => v);
   return (
     <>
@@ -65,14 +69,15 @@ export default async function TeamPage({ params, searchParams }: Props) {
           </div>
           <div className="flex flex-wrap gap-3">
             <WatchButton entityType="TEAM" entityId={team.id} name={team.name} initial={watching.has(team.id)} signedIn={Boolean(viewer)} />
-            <FollowButton targetType="TEAM" targetId={String(team.id)} name={team.name} initial={Boolean(follow)} signedIn={Boolean(viewer)} />
+            {team.kind === "CLUB" && viewer ? <FavouriteButton clubId={team.id} name={team.name} initial={viewer.favouriteClubId === team.id} /> : null}
+            <FollowButton key={String(Boolean(follow))} targetType="TEAM" targetId={String(team.id)} name={team.name} initial={Boolean(follow)} signedIn={Boolean(viewer)} />
           </div>
         </div>
       </div>
       <div className="wrap">
-        <div className="pt-5"><TabLinks label="Team sections" items={TABS.map(([t, text]) => ({ href: withParams(path, {}, { tab: t === "overview" ? null : t }), text, active: t === tab }))} /></div>
-        {tab === "overview" ? <Overview /> : tab === "squad" ? <Squad /> : tab === "matches" ? <Matches /> : <History />}
-        <Sources keys={[team.sourceKey, ...seasons.slice(0, 5).map((s) => s.sourceKey)]} />
+        <div className="pt-5"><TabLinks label="Team sections" items={tabs.map(([t, text]) => ({ href: withParams(path, {}, { tab: t === "overview" ? null : t }), text, active: t === tab }))} /></div>
+        {tab === "overview" ? <Overview /> : tab === "about" ? <ClubStory team={team} /> : tab === "squad" ? <Squad /> : tab === "matches" ? <Matches /> : <History />}
+        <Sources keys={[team.sourceKey, tab === "about" && team.profile ? team.profile.sourceKey : null, ...seasons.slice(0, 5).map((s) => s.sourceKey)]} />
       </div>
     </>
   );
@@ -96,7 +101,7 @@ export default async function TeamPage({ params, searchParams }: Props) {
               <dl className="mb-8 grid grid-cols-2 gap-x-6 gap-y-5 sm:grid-cols-4">{stats.map(([k, v]) => <div key={k}><dd className="font-display text-3xl font-semibold tabular-nums">{v}</dd><dt className="text-sm text-muted">{k}</dt></div>)}</dl>
               {group ? <Standings groups={[group]} highlight={[team!.id]} /> : null}
             </Section>
-          ) : <Section title="Current season"><p className="text-soft">This team is not in a current table. History has past seasons.</p></Section>}
+          ) : <Section title="Current season"><p className="text-soft">This team is not in a current table. Seasons has past ones.</p></Section>}
         </div>
       </div>
     );
@@ -104,7 +109,7 @@ export default async function TeamPage({ params, searchParams }: Props) {
 
   async function Squad() {
     const squad = await getSquad(team!.id, team!.kind);
-    if (!squad.length) return <EmptyState title="No current squad" className="mt-8">Our sources do not list present players for this team. History shows who played in past seasons.</EmptyState>;
+    if (!squad.length) return <EmptyState title="No current squad" className="mt-8">Our sources do not list present players for this team. Seasons shows who scored in past seasons.</EmptyState>;
     return (
       <>
         {team!.kind === "NATIONAL" ? <p className="mt-6 text-soft">Players picked in the last 13 months.</p> : null}
@@ -147,7 +152,7 @@ export default async function TeamPage({ params, searchParams }: Props) {
     return (
       <div className="grid gap-x-12 lg:grid-cols-2">
         <div>
-          {team!.achievements.length ? <Section title="Honours"><ul className="divide-y divide-line border-y border-line">{team!.achievements.map((a) => <li key={a.id} className="flex justify-between py-2.5"><span>{a.title}</span><span className="tabular-nums text-muted">{a.year}</span></li>)}</ul></Section> : null}
+          {team!.kind === "NATIONAL" && team!.achievements.length ? <Section title="Honours"><ul className="divide-y divide-line border-y border-line">{team!.achievements.map((a) => <li key={a.id} className="flex justify-between py-2.5"><span>{a.title}</span><span className="tabular-nums text-muted">{a.year}</span></li>)}</ul></Section> : null}
           <Section title="Season by season">
             {seasons.length ? (
               <div className="scroll-x" tabIndex={0} role="region" aria-label="Seasons">

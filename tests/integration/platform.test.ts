@@ -16,7 +16,38 @@ beforeAll(async () => {
   await IngestStore.registerProviders();
   await seedDemo();
   await setupFantasyGame("demo-league");
+  await signIn("reader");
   fixtureId = (await db.fixture.findFirstOrThrow({ where: { status: "FINISHED", isReplay: false, homeGoals: { gt: 0 } }, orderBy: { kickoffAt: "desc" } })).id;
+});
+
+describe("accounts", () => {
+  it("keeps everything but live scores for members", async () => {
+    const { GET: players } = await import("@/app/api/v1/players/route");
+    const { GET: live } = await import("@/app/api/v1/fixtures/live/route");
+    await signIn(null);
+    expect((await call(players)).status).toBe(401);
+    expect((await call(live)).status).toBe(200);
+    await signIn("reader");
+    const answer = await call(players);
+    expect(answer.status).toBe(200);
+    expect(answer.headers.get("cache-control")).toBe("private, no-store");
+  });
+  it("keeps one favourite club, always among those followed", async () => {
+    const { PUT: favourite } = await import("@/app/api/v1/me/favourite-club/route");
+    const { PUT: follow } = await import("@/app/api/v1/follows/route");
+    const { myClubs } = await import("@/server/queries/my-clubs");
+    const [a, b] = await db.team.findMany({ where: { kind: "CLUB" }, take: 2, orderBy: { id: "asc" } });
+    await signIn("supporter");
+    const mine = async () => (await myClubs(await db.user.findUniqueOrThrow({ where: { handle: "supporter" } }))).map((c) => [c.id, c.favourite]);
+    for (const c of [a!, b!]) expect((await call(favourite, { method: "PUT", body: { clubId: c.id } })).status).toBe(200);
+    expect(await mine()).toEqual([[b!.id, true], [a!.id, false]]);
+    expect((await call(favourite, { method: "PUT", body: { clubId: 999999 } })).status).toBe(404);
+    await call(follow, { method: "PUT", body: { targetType: "TEAM", targetId: String(b!.id), following: false } });
+    expect(await mine()).toEqual([[a!.id, false]]);
+    await signIn(null);
+    expect((await call(favourite, { method: "PUT", body: { clubId: a!.id } })).status).toBe(401);
+    await signIn("reader");
+  });
 });
 
 describe("database", () => {
@@ -93,12 +124,12 @@ describe("live pipeline", () => {
     const id = await startReplay(fixtureId);
     const s = (await replaySnapshot(id, 90))!;
     await applySnapshot({ ...s, observedAt: new Date(Date.now() + 1_000) }, "demo");
-    const goal = s.events.find((e) => e.type === "GOAL")!;
-    const result = await applySnapshot({ ...s, events: s.events.filter((e) => e !== goal), observedAt: new Date(Date.now() + 2_000) }, "demo");
+    const goal = s.events!.find((e) => e.type === "GOAL")!;
+    const result = await applySnapshot({ ...s, events: s.events!.filter((e) => e !== goal), observedAt: new Date(Date.now() + 2_000) }, "demo");
     expect(result.voided).toBe(1);
     const { GET } = await import("@/app/api/v1/fixtures/[id]/events/route");
     const { json } = await call(GET, { params: { id: String(id) } });
-    expect(json.data).toHaveLength(s.events.length - 1);
+    expect(json.data).toHaveLength(s.events!.length - 1);
   });
   it("tells watchers once, and only those who chose this replay", async () => {
     const { ensureUser } = await import("@/server/auth/viewer");
@@ -127,7 +158,7 @@ describe("public API", () => {
     expect(json.meta).toMatchObject({ page: 1, pageSize: 5, total: 32, pageCount: 7 });
     const goals = json.data.map((p: { stats: { goals: number } }) => p.stats.goals);
     expect(goals).toEqual([...goals].sort((x, y) => y - x));
-    expect(headers.get("cache-control")).toContain("s-maxage");
+    expect(headers.get("cache-control")).toBe("private, no-store");
   });
   it("searches without accents or order mattering", async () => {
     const { searchPlayers, playerFilters } = await import("@/server/queries/players");

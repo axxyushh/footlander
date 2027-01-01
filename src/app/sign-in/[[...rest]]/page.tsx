@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { AuthFrame } from "@/components/account/auth-frame";
 import { DevSignIn } from "@/components/account/dev-sign-in";
 import { PageHeader } from "@/components/ui/page";
 import { Notice } from "@/components/ui/states";
@@ -18,11 +19,11 @@ export default async function SignInPage({ searchParams }: { searchParams: Searc
   const mode = authMode();
   if (mode === "clerk") {
     const { SignIn } = await import("@clerk/nextjs");
-    return <div className="wrap grid place-items-center py-14"><SignIn routing="path" path="/sign-in" fallbackRedirectUrl={next} signUpFallbackRedirectUrl={next} /></div>;
+    return <AuthFrame title="Back in the game."><SignIn routing="path" path="/sign-in" signUpUrl="/sign-up" fallbackRedirectUrl={next} signUpFallbackRedirectUrl={next} /></AuthFrame>;
   }
   return (
     <div className="wrap">
-      <PageHeader title="Sign in">Keep a watchlist, join the conversation and manage a fantasy team.</PageHeader>
+      <PageHeader title="Sign in">Footlander opens with an account: clubs, players, matches, fantasy and community.</PageHeader>
       {mode === "dev" ? (
         <>
           <Notice title="Development sign-in">Clerk is not configured, so any name works and there is no password. This form does not exist in production.</Notice>

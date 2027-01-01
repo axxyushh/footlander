@@ -8,7 +8,7 @@ const nextConfig: NextConfig = {
   turbopack: {
     rules: { "*.css": { loaders: ["@tailwindcss/turbopack"], as: "*.css" } },
   },
-  images: { remotePatterns: [{ protocol: "https", hostname: "media.api-sports.io" }, { protocol: "https", hostname: "upload.wikimedia.org" }] },
+  images: { remotePatterns: [{ protocol: "https", hostname: "media.api-sports.io" }, { protocol: "https", hostname: "upload.wikimedia.org" }, { protocol: "https", hostname: "thumb.wikimedia.org" }] },
   async headers() {
     return [
       {

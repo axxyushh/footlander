@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import * as Sentry from "@sentry/nextjs";
 import { z } from "zod";
-import { env } from "@/lib/env";
+import { authMode, env } from "@/lib/env";
 import type { Role, User } from "@/generated/prisma/client";
 import { getViewer } from "../auth/viewer";
 import { logger } from "../logger";
@@ -17,6 +17,8 @@ interface Config<P, Q, B, A> {
   body?: B;
   /** "user" needs a signed-in viewer. A role needs that role or a higher one. */
   auth?: A;
+  /** Visitors without an account may call this too. Everything else needs one. */
+  open?: boolean;
   limit?: RateLimit;
   /** Seconds a CDN may keep a public response. */
   cdnSeconds?: number;
@@ -91,7 +93,9 @@ export function route<
     const headers = new Headers({ "x-request-id": requestId });
     try {
       if (isWrite) assertSameOrigin(request);
-      const viewer = config.auth || isWrite ? await getViewer() : null;
+      // Without any sign-in set up there are no accounts to ask for, so reading stays open.
+      const members = !config.open && authMode() !== "off";
+      const viewer = config.auth || isWrite || members ? await getViewer() : null;
       const limit = config.limit ?? (isWrite ? WRITE_LIMIT : READ_LIMIT);
       const bucket = config.limit ? `${request.method}:${url.pathname.replace(/\d+/g, "#")}` : isWrite ? "write" : "read";
       const rate = await hit(`${bucket}:${viewer?.id ?? clientIp(request)}`, limit);
@@ -101,8 +105,8 @@ export function route<
         headers.set("retry-after", String(rate.resetSeconds));
         throw new ApiError(429, "rate_limited", `Too many requests. Try again in ${rate.resetSeconds} seconds.`);
       }
-      if (config.auth) {
-        if (!viewer) throw unauthorized();
+      if ((config.auth || members) && !viewer) throw unauthorized();
+      if (config.auth && viewer) {
         if (config.auth !== "user" && RANK[viewer.role] < RANK[config.auth as Role]) throw forbidden();
       }
       let body: unknown;

@@ -10,7 +10,10 @@ const SOCIAL = [
   { label: "Medium", href: d.medium, path: "M6.800 5a7 7 0 1 1 0 14 7 7 0 0 1 0-14Zm10.700.4c1.900 0 3.400 3 3.400 6.600s-1.500 6.600-3.400 6.600-3.400-3-3.400-6.600 1.500-6.600 3.400-6.600Zm5.300.7c.7 0 1.200 2.600 1.200 5.900s-.5 5.900-1.200 5.900-1.200-2.600-1.200-5.900.5-5.900 1.200-5.900Z" },
 ];
 
-export function Footer() {
+const LINKS = [["/players", "Players"], ["/live", "Live matches"], ["/goals", "Goal archive"], ["/data-sources", "Data sources"], ["/photo-credits", "Photo credits"], ["/fantasy", "Fantasy"], ["/community", "Community"]] as const;
+const GUEST_LINKS = [["/sign-up", "Create an account"], ["/sign-in", "Sign in"], ["/data-sources", "Data sources"], ["/photo-credits", "Photo credits"]] as const;
+
+export function Footer({ guest }: { guest?: boolean }) {
   return (
     <footer className="mt-16 border-t border-line bg-pitch-ink pb-20 md:pb-0">
       <div className="wrap grid gap-10 py-12 md:grid-cols-[1.4fr_1fr_auto]">
@@ -22,8 +25,8 @@ export function Footer() {
           <p className="mt-5 max-w-sm text-soft">Built with passion for the beautiful game.</p>
         </div>
         <nav aria-label="Footer" className="grid grid-cols-2 content-start gap-x-8 text-soft">
-          {[["/players", "Players"], ["/live", "Live matches"], ["/goals", "Goal archive"], ["/data-sources", "Data sources"], ["/fantasy", "Fantasy"], ["/community", "Community"]].map(([href, text]) => (
-            <Link key={href} href={href!} className="flex min-h-11 items-center hover:text-text md:min-h-9">
+          {(guest ? GUEST_LINKS : LINKS).map(([href, text]) => (
+            <Link key={href} href={href} className="flex min-h-11 items-center hover:text-text md:min-h-9">
               {text}
             </Link>
           ))}

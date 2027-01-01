@@ -10,5 +10,5 @@ export const metadata: Metadata = { title: "Profile", robots: { index: false } }
 export default async function ProfilePage() {
   const viewer = await getViewer();
   if (!viewer) return <SignInPrompt title="Profile" text="Your posts, followers and fantasy teams in one place." next="/profile" />;
-  return <UserPage user={viewer} viewer={viewer} actions={<><Link href="/settings" className={buttonVariants({ variant: "secondary" })}>Settings</Link>{viewer.role !== "USER" ? <Link href="/admin/moderation" className={buttonVariants({ variant: "secondary" })}>Moderation</Link> : null}</>} />;
+  return <UserPage user={viewer} viewer={viewer} actions={<><Link href="/settings" className={buttonVariants({ variant: "secondary" })}>Edit profile</Link>{viewer.role !== "USER" ? <Link href="/admin/moderation" className={buttonVariants({ variant: "secondary" })}>Moderation</Link> : null}</>} />;
 }

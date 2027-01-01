@@ -15,6 +15,13 @@ describe("stat totals", () => {
     expect(line.xg).toBe(4);
     expect(partial).toEqual(["xg"]);
   });
+  it("says what a partial metric covers and divides it by those minutes only", () => {
+    const { line, cover } = sumRows([row({ goals: 20, metrics: { xg: 18, penaltiesTaken: 4, penaltiesScored: 3 } }), row({ goals: 30, metrics: { penaltiesScored: 6 } })]);
+    expect(cover.xg).toEqual({ appearances: 10, minutes: 900, goals: 20 });
+    expect(comparableLine(line, "FORWARD", cover).xg).toBeCloseTo(1.8);
+    // Nine scored of four taken would be nonsense.
+    expect([line.penaltiesScored, line.penaltiesTaken]).toEqual([9, undefined]);
+  });
   it("keeps unknown apart from zero", () => {
     const { line } = sumRows([row({ assists: null })]);
     expect(line.assists).toBeUndefined();

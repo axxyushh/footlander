@@ -1,4 +1,4 @@
-import type { Prisma } from "@/generated/prisma/client";
+import type { PositionGroup, Prisma } from "@/generated/prisma/client";
 import { db } from "../db";
 import { rulesSchema, scoreLine, teamTotal, type ScoreEntry, type VerifiedLine } from "./rules";
 
@@ -48,42 +48,108 @@ function concededWhileOn(goals: { minute: number | null; against: number }[], te
   return timed.filter((g) => g.minute! > on && g.minute! <= (off ?? 999)).length;
 }
 
+const SCORED = { playerStats: true, events: { where: { voidedAt: null } } } as const;
+type Scored = Prisma.FixtureGetPayload<{ include: typeof SCORED }>;
+
+/** What each player did in a match, for the scoring rules. Works on a match still being played. */
+function verifiedLines(fixture: Scored, positions: Map<number, PositionGroup>): Map<number, VerifiedLine> {
+  const home = fixture.homeTeamId;
+  const other = (id: number | null) => (id === home ? fixture.awayTeamId : home);
+  const goals = fixture.events.filter((e) => ["GOAL", "PENALTY_GOAL", "OWN_GOAL"].includes(e.type)).map((e) => ({ minute: e.minute, against: e.type === "OWN_GOAL" ? e.teamId! : other(e.teamId) }));
+  const out = new Map<number, VerifiedLine>();
+  for (const p of fixture.playerStats) {
+    const position = positions.get(p.playerId);
+    if (!position) continue;
+    const final = (p.teamId === home ? fixture.awayGoals : fixture.homeGoals) ?? 0;
+    const count = (types: string[]) => fixture.events.filter((e) => e.playerId === p.playerId && types.includes(e.type)).length;
+    out.set(p.playerId, {
+      position,
+      minutes: p.minutes ?? 0,
+      goals: p.goals,
+      assists: p.assists ?? 0,
+      saves: Number((p.metrics as Record<string, number>).saves ?? 0),
+      conceded: concededWhileOn(goals, p.teamId, p.minuteOn ?? 0, p.minuteOff, final),
+      yellowCards: p.yellowCards ?? 0,
+      redCards: p.redCards ?? 0,
+      ownGoals: count(["OWN_GOAL"]),
+      penaltiesMissed: count(["PENALTY_MISSED"]),
+    });
+  }
+  return out;
+}
+
+const gamePositions = async (gameId: number, playerIds: number[]) => new Map((await db.fantasyPlayer.findMany({ where: { gameId, playerId: { in: playerIds } } })).map((p) => [p.playerId, p.position]));
+
+/** Points so far in the matches being played now. Never stored: the ledger is written once a match ends. */
+export async function livePoints(game: { id: number; seasonId: number; rules: unknown }, matchday: number): Promise<Map<number, { points: number; entries: ScoreEntry[]; fixtureId: number }>> {
+  const fixtures = await db.fixture.findMany({ where: { seasonId: game.seasonId, matchday, isReplay: false, status: { in: ["LIVE", "HALF_TIME"] }, statsSource: { not: null } }, include: SCORED });
+  const rules = rulesSchema.parse(game.rules);
+  const out = new Map<number, { points: number; entries: ScoreEntry[]; fixtureId: number }>();
+  for (const f of fixtures) {
+    for (const [playerId, line] of verifiedLines(f, await gamePositions(game.id, f.playerStats.map((p) => p.playerId)))) {
+      const entries = scoreLine(line, rules);
+      if (entries.length) out.set(playerId, { entries, fixtureId: f.id, points: entries.reduce((s, e) => s + e.points, 0) });
+    }
+  }
+  return out;
+}
+
+/**
+ * Scores past league seasons under the standard rules, from the same match records. Only seasons
+ * whose matches hold line-ups can be scored, so older ones show goals and appearances instead.
+ */
+export async function buildHistory(competitionSlugs: string[]): Promise<number> {
+  const seasons = await db.season.findMany({ where: { competition: { slug: { in: competitionSlugs } }, fixtures: { some: { statsSource: { not: null }, status: "FINISHED" } } }, select: { id: true, startYear: true, isCurrent: true } });
+  const rules = rulesSchema.parse({});
+  let rows = 0;
+  for (const season of seasons) {
+    if (!season.isCurrent && (await db.playerFantasySeason.count({ where: { seasonId: season.id } }))) continue;
+    const fixtures = await db.fixture.findMany({ where: { seasonId: season.id, isReplay: false, status: "FINISHED", statsSource: { not: null } }, orderBy: { kickoffAt: "asc" }, include: SCORED });
+    const ids = [...new Set(fixtures.flatMap((f) => f.playerStats.map((p) => p.playerId)))];
+    const positions = new Map((await db.player.findMany({ where: { id: { in: ids }, positionGroup: { not: null } }, select: { id: true, positionGroup: true } })).map((p) => [p.id, p.positionGroup!]));
+    const totals = new Map<number, { position: PositionGroup; points: number; matches: number; minutes: number; goals: number; assists: number; cleanSheets: number; history: number[] }>();
+    for (const f of fixtures) {
+      for (const [playerId, line] of verifiedLines(f, positions)) {
+        const entries = scoreLine(line, rules);
+        if (line.minutes <= 0) continue;
+        const t = totals.get(playerId) ?? { position: line.position, points: 0, matches: 0, minutes: 0, goals: 0, assists: 0, cleanSheets: 0, history: [] };
+        const points = entries.reduce((s, e) => s + e.points, 0);
+        t.points += points;
+        t.matches += 1;
+        t.minutes += line.minutes;
+        t.goals += line.goals;
+        t.assists += line.assists;
+        t.cleanSheets += line.minutes >= 60 && line.conceded === 0 ? 1 : 0;
+        t.history.push(points);
+        totals.set(playerId, t);
+      }
+    }
+    const data = [...totals].map(([playerId, t]) => ({ playerId, seasonId: season.id, startYear: season.startYear, ...t, bestPoints: Math.max(...t.history) }));
+    await db.$transaction(async (tx) => {
+      await tx.playerFantasySeason.deleteMany({ where: { seasonId: season.id } });
+      for (let i = 0; i < data.length; i += 1_000) await tx.playerFantasySeason.createMany({ data: data.slice(i, i + 1_000) });
+    }, { timeout: 120_000 });
+    rows += data.length;
+  }
+  return rows;
+}
+
 /** Scores one finished match into the ledger. Safe to run any number of times. */
 export async function scoreFixture(fixtureId: number): Promise<number> {
   const fixture = await db.fixture.findUnique({
     where: { id: fixtureId },
-    include: { playerStats: true, events: { where: { voidedAt: null } }, season: { include: { fantasyGames: { include: { gameweeks: true } } } } },
+    include: { ...SCORED, season: { include: { fantasyGames: { include: { gameweeks: true } } } } },
   });
   if (!fixture || fixture.status !== "FINISHED" || fixture.isReplay || !fixture.statsSource) return 0;
-  const home = fixture.homeTeamId;
-  const other = (id: number | null) => (id === home ? fixture.awayTeamId : home);
-  const goals = fixture.events.filter((e) => ["GOAL", "PENALTY_GOAL", "OWN_GOAL"].includes(e.type)).map((e) => ({ minute: e.minute, against: e.type === "OWN_GOAL" ? e.teamId! : other(e.teamId) }));
   let written = 0;
   for (const game of fixture.season.fantasyGames) {
     const gameweek = game.gameweeks.find((g) => g.number === fixture.matchday);
     if (!gameweek) continue;
     const rules = rulesSchema.parse(game.rules);
-    const positions = new Map((await db.fantasyPlayer.findMany({ where: { gameId: game.id, playerId: { in: fixture.playerStats.map((p) => p.playerId) } } })).map((p) => [p.playerId, p.position]));
     const target = new Map<number, ScoreEntry[]>();
-    for (const p of fixture.playerStats) {
-      const position = positions.get(p.playerId);
-      if (!position) continue;
-      const final = (p.teamId === home ? fixture.awayGoals : fixture.homeGoals) ?? 0;
-      const count = (types: string[]) => fixture.events.filter((e) => e.playerId === p.playerId && types.includes(e.type)).length;
-      const line: VerifiedLine = {
-        position,
-        minutes: p.minutes ?? 0,
-        goals: p.goals,
-        assists: p.assists ?? 0,
-        saves: Number((p.metrics as Record<string, number>).saves ?? 0),
-        conceded: concededWhileOn(goals, p.teamId, p.minuteOn ?? 0, p.minuteOff, final),
-        yellowCards: p.yellowCards ?? 0,
-        redCards: p.redCards ?? 0,
-        ownGoals: count(["OWN_GOAL"]),
-        penaltiesMissed: count(["PENALTY_MISSED"]),
-      };
+    for (const [playerId, line] of verifiedLines(fixture, await gamePositions(game.id, fixture.playerStats.map((p) => p.playerId)))) {
       const entries = scoreLine(line, rules);
-      if (entries.length) target.set(p.playerId, entries);
+      if (entries.length) target.set(playerId, entries);
     }
     written += await db.$transaction(async (tx) => {
       // One scorer per match and gameweek at a time, so two workers cannot compute the same delta.
@@ -142,7 +208,7 @@ export async function scoreEverything(): Promise<{ ledgerRows: number; teams: nu
   let ledgerRows = 0;
   let teams = 0;
   for (const gw of await db.fantasyGameweek.findMany({ where: { deadline: { lte: new Date() } }, include: { game: true }, orderBy: { deadline: "asc" } })) {
-    const fixtures = await db.fixture.findMany({ where: { seasonId: gw.game.seasonId, matchday: gw.number, status: "FINISHED", isReplay: false }, select: { id: true } });
+    const fixtures = await db.fixture.findMany({ where: { seasonId: gw.game.seasonId, matchday: gw.number, status: "FINISHED", isReplay: false, statsSource: { not: null } }, select: { id: true } });
     let changed = 0;
     for (const f of fixtures) changed += await scoreFixture(f.id);
     ledgerRows += changed;

@@ -1,7 +1,7 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./helpers";
 
 const WIDTHS = [320, 375, 390, 430, 768, 1024, 1280, 1440, 1920];
-const PAGES = ["/", "/live", "/competitions", "/competitions/demo-league", "/competitions/demo-league?tab=stats", "/teams", "/teams/ember-hill", "/teams/ember-hill?tab=squad", "/players", "/compare", "/analytics", "/goals", "/transfers", "/community", "/fantasy", "/fantasy?tab=rules", "/watchlist", "/notifications", "/profile", "/settings", "/sign-in", "/data-sources"];
+const PAGES = ["/", "/live", "/competitions", "/competitions/demo-league", "/competitions/demo-league?tab=stats", "/teams", "/teams/ember-hill", "/teams/ember-hill?tab=about", "/teams/ember-hill?tab=squad", "/players", "/compare", "/analytics", "/goals", "/transfers", "/community", "/fantasy", "/fantasy?tab=rules", "/watchlist", "/notifications", "/profile", "/settings", "/data-sources"];
 
 for (const width of WIDTHS) {
   test(`nothing overflows at ${width}px`, async ({ page }) => {

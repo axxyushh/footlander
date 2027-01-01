@@ -42,7 +42,8 @@ export interface LiveSnapshot {
   awayGoals: number;
   homePens?: number | null;
   awayPens?: number | null;
-  events: LiveEvent[];
+  /** The complete event list. Left out by providers that only supply scores, so stored events are kept. */
+  events?: LiveEvent[];
   teamStats?: { teamId: number; formation: string | null; metrics: Record<string, number> }[];
   players?: LivePlayer[];
 }

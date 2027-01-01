@@ -21,19 +21,22 @@ export function goalOfTheDay(day = new Date().toISOString().slice(0, 10)) {
   });
 }
 
+export const counts = () =>
+  cached("counts", 900, async () => {
+    const [players, matches, goals, competitions] = await Promise.all([db.player.count({ where: { isDemo: false } }), db.fixture.count({ where: { isReplay: false, isDemo: false } }), db.goal.count({ where: { fixture: { isDemo: false } } }), db.competition.count({ where: { isDemo: false } })]);
+    return { players, matches, goals, competitions };
+  });
+
 export async function homeData() {
   const now = new Date();
   const season = await cached("latest-season", 600, async () => (await db.season.findFirst({ where: { isCurrent: true, competition: { kind: "LEAGUE", gender: "MEN" }, playerStats: { some: {} } }, orderBy: [{ competition: { isDemo: "asc" } }, { startYear: "desc" }, { competition: { tier: "asc" } }] }))?.startYear ?? null);
-  const [live, next, latest, scorers, counts, feature] = await Promise.all([
+  const [live, next, latest, scorers, totals, feature] = await Promise.all([
     listFixtures({ status: { in: ["LIVE", "HALF_TIME"] } }, { take: 6 }),
     listFixtures({ status: "SCHEDULED", isReplay: false, kickoffAt: { gte: now } }, { take: 6 }),
     listFixtures({ status: "FINISHED", isReplay: false, kickoffAt: { lte: now } }, { take: 6, order: "desc" }),
     searchPlayers(playerFilters.parse({ ...(season ? { season } : {}), sort: "goals", pageSize: 4 })),
-    cached("counts", 900, async () => {
-      const [players, matches, goals, competitions] = await Promise.all([db.player.count({ where: { isDemo: false } }), db.fixture.count({ where: { isReplay: false, isDemo: false } }), db.goal.count({ where: { fixture: { isDemo: false } } }), db.competition.count({ where: { isDemo: false } })]);
-      return { players, matches, goals, competitions };
-    }),
+    counts(),
     goalOfTheDay(),
   ]);
-  return { live, next, latest, scorers: scorers.players, season, counts, feature };
+  return { live, next, latest, scorers: scorers.players, season, counts: totals, feature };
 }

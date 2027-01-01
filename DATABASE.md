@@ -1,6 +1,6 @@
 # Database
 
-PostgreSQL 15 or newer, through Prisma 7. `prisma/schema.prisma` is the source of truth: 45 models.
+PostgreSQL 15 or newer, through Prisma 7. `prisma/schema.prisma` is the source of truth: 47 models.
 
 | Area | Models |
 |---|---|
@@ -9,9 +9,9 @@ PostgreSQL 15 or newer, through Prisma 7. `prisma/schema.prisma` is the source o
 | Matches | `Fixture`, `FixtureTeamStats`, `MatchEvent`, `MatchAction`, `Goal` |
 | Statistics | `PlayerSeasonStats`, `PlayerMatchStats` |
 | Market | `Transfer`, `MarketValue` |
-| Accounts | `User`, `Watchlist`, `WatchlistItem`, `Notification`, `NotificationPreference`, `AuditLog` |
+| Accounts | `User`, `Watchlist`, `WatchlistItem`, `Notification`, `NotificationPreference`, `EmailMessage`, `AuditLog` |
 | Community | `Post`, `PollOption`, `PollVote`, `Comment`, `Reaction`, `Follow`, `Block`, `Report` |
-| Fantasy | `FantasyGame`, `FantasyGameweek`, `FantasyPlayer`, `FantasyTeam`, `FantasyPick`, `FantasyTransfer`, `FantasyPoint`, `FantasyTeamScore`, `FantasyLeague`, `FantasyLeagueMember` |
+| Fantasy | `FantasyGame`, `FantasyGameweek`, `FantasyPlayer`, `FantasyTeam`, `FantasyPick`, `FantasyTransfer`, `FantasyPoint`, `FantasyTeamScore`, `FantasyLeague`, `FantasyLeagueMember`, `PlayerFantasySeason` |
 
 ```mermaid
 erDiagram

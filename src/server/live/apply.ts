@@ -1,6 +1,7 @@
 import type { Prisma } from "@/generated/prisma/client";
 import { db } from "../db";
 import { logger } from "../logger";
+import { fullTimeEmail, kickoffEmail } from "../notifications/match-email";
 import { announce, type Target } from "../notifications/notify";
 import { getFixture, toLiveState } from "../queries/fixtures";
 import { scoreFixture } from "../fantasy/scoring";
@@ -26,12 +27,14 @@ export async function applySnapshot(snapshot: LiveSnapshot, sourceKey: string): 
       const before = await tx.fixture.findUniqueOrThrow({ where: { id: snapshot.fixtureId }, include: { events: true } });
       const verdict = judge(before, snapshot);
       if (verdict !== "apply") return { verdict, ...NONE };
+      // A score-only provider must not blank out a match that a fuller source has already finished.
+      if (!snapshot.events && before.status === "FINISHED") return { verdict: "finished" as const, ...NONE };
       const plan = planEvents(
-        before.events.map((e) => ({ ...e, voided: e.voidedAt !== null })),
-        snapshot.events,
+        snapshot.events ? before.events.map((e) => ({ ...e, voided: e.voidedAt !== null })) : [],
+        snapshot.events ?? [],
       );
       const position = new Map(plan.order.map((key, i) => [key, i + 1]));
-      const byKey = new Map(snapshot.events.map((e) => [e.key, e]));
+      const byKey = new Map((snapshot.events ?? []).map((e) => [e.key, e]));
       const scores = runningScores(plan.order.map((k) => byKey.get(k)!), before.homeTeamId);
       const fields = ({ key, ...e }: LiveEvent) => ({ ...e, sequence: position.get(key)!, homeScore: scores.get(key)?.home ?? null, awayScore: scores.get(key)?.away ?? null });
       if (plan.create.length) {
@@ -55,10 +58,10 @@ export async function applySnapshot(snapshot: LiveSnapshot, sourceKey: string): 
         where: { id: before.id },
         data: {
           status: snapshot.status, period: snapshot.period, minute: snapshot.minute, addedMinute: snapshot.addedMinute, homeGoals: snapshot.homeGoals, awayGoals: snapshot.awayGoals,
-          homePens: snapshot.homePens, awayPens: snapshot.awayPens, lastSyncedAt: snapshot.observedAt, eventsSource: sourceKey, ...(snapshot.players?.length ? { statsSource: sourceKey } : {}),
+          homePens: snapshot.homePens, awayPens: snapshot.awayPens, lastSyncedAt: snapshot.observedAt, ...(snapshot.events ? { eventsSource: sourceKey } : {}), ...(snapshot.players?.length ? { statsSource: sourceKey } : {}),
         },
       });
-      return { verdict, created: plan.create.length, updated: plan.update.length, voided: plan.voidKeys.length, before, fresh: plan.create };
+      return { verdict, created: plan.create.length, updated: plan.update.length, voided: plan.voidKeys.length, before, fresh: plan.create, scoreOnly: !snapshot.events };
     },
     { timeout: 20_000 },
   );
@@ -66,26 +69,28 @@ export async function applySnapshot(snapshot: LiveSnapshot, sourceKey: string): 
     logger.debug({ fixtureId: snapshot.fixtureId, verdict: outcome.verdict }, "snapshot ignored");
     return outcome;
   }
-  const { before, fresh, ...result } = outcome;
+  const { before, fresh, scoreOnly, ...result } = outcome;
   const fixture = await getFixture(snapshot.fixtureId);
   if (fixture) {
     await publishState(toLiveState(fixture));
     // Follow-up work must not lose the update that is already stored and published.
-    await followUp(fixture, before.status, fresh).catch((err: unknown) => logger.error({ err, fixtureId: before.id }, "live follow-up failed"));
+    await followUp(fixture, before.status, fresh, scoreOnly).catch((err: unknown) => logger.error({ err, fixtureId: before.id }, "live follow-up failed"));
   }
   return result;
 }
 
-async function followUp(fixture: NonNullable<Awaited<ReturnType<typeof getFixture>>>, previous: string, fresh: LiveEvent[]): Promise<void> {
+async function followUp(fixture: NonNullable<Awaited<ReturnType<typeof getFixture>>>, previous: string, fresh: LiveEvent[], scoreOnly: boolean): Promise<void> {
   const href = `/matches/${fixture.id}`;
   const score = `${fixture.homeTeam.name} ${fixture.homeGoals ?? 0}–${fixture.awayGoals ?? 0} ${fixture.awayTeam.name}`;
+  // Results caught up long after the event are stored, but telling people then would only confuse them.
+  const recent = fixture.isReplay || Date.now() - fixture.kickoffAt.getTime() < 12 * 3_600_000;
   const prefix = fixture.isReplay ? "Replay: " : fixture.isDemo ? "Demo: " : "";
   // A replay only reaches people who chose to follow that replay.
   const everyone: Target[] = fixture.isReplay
     ? [{ entityType: "FIXTURE", entityId: fixture.id }]
     : [{ entityType: "FIXTURE", entityId: fixture.id }, { entityType: "TEAM", entityId: fixture.homeTeamId }, { entityType: "TEAM", entityId: fixture.awayTeamId }, { entityType: "COMPETITION", entityId: fixture.competitionId }];
-  if (previous === "SCHEDULED" && fixture.status === "LIVE") {
-    await announce({ type: "KICKOFF", dedupeKey: `kickoff:${fixture.id}`, title: `${prefix}Kick-off`, body: `${fixture.homeTeam.name} v ${fixture.awayTeam.name} is under way.`, href }, everyone);
+  if (recent && previous === "SCHEDULED" && fixture.status === "LIVE") {
+    await announce({ type: "KICKOFF", dedupeKey: `kickoff:${fixture.id}`, title: `${prefix}Kick-off`, body: `${fixture.homeTeam.name} v ${fixture.awayTeam.name} is under way.`, href, email: kickoffEmail(fixture, true) }, everyone);
   }
   for (const e of fresh) {
     const goal = ["GOAL", "PENALTY_GOAL", "OWN_GOAL"].includes(e.type);
@@ -99,11 +104,12 @@ async function followUp(fixture: NonNullable<Awaited<ReturnType<typeof getFixtur
       targets,
     );
   }
-  if (fixture.status === "FINISHED" && previous !== "FINISHED") {
-    await announce({ type: "FULL_TIME", dedupeKey: `fulltime:${fixture.id}`, title: `${prefix}Full-time`, body: score, href }, everyone);
+  if (recent && fixture.status === "FINISHED" && previous !== "FINISHED") {
+    await announce({ type: "FULL_TIME", dedupeKey: `fulltime:${fixture.id}`, title: `${prefix}Full-time`, body: score, href, email: fullTimeEmail(fixture) }, everyone);
   }
   if (fixture.status === "FINISHED" && !fixture.isReplay) {
-    await archiveGoals(fixture);
+    // Without events there are no scorers to copy, and replacing the archive would empty it.
+    if (!scoreOnly) await archiveGoals(fixture);
     await scoreFixture(fixture.id);
     await announceMilestones(fixture);
   }

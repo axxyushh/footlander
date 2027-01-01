@@ -9,12 +9,14 @@ import { Standings } from "@/components/match/standings";
 import { Sources } from "@/components/provenance";
 import { buttonVariants } from "@/components/ui/button";
 import { Section } from "@/components/ui/page";
-import { WatchButton } from "@/components/watch-button";
+import { MatchWatch } from "@/components/match/match-watch";
 import { formatDay, formatNumber } from "@/lib/format";
 import { getViewer } from "@/server/auth/viewer";
 import { buildPassNetwork, getFixtureActions } from "@/server/queries/actions";
 import { getFixture, getStandings, headToHead, toLiveState } from "@/server/queries/fixtures";
-import { watched } from "@/server/queries/watchlist";
+import { mailConfigured } from "@/server/mail/outbox";
+import { getSquad } from "@/server/queries/teams";
+import { emailsFor } from "@/server/queries/watchlist";
 
 type Props = { params: Promise<{ id: string }> };
 const load = async (params: Props["params"]) => {
@@ -33,11 +35,13 @@ export default async function MatchPage({ params }: Props) {
   const f = await load(params);
   if (!f) notFound();
   const viewer = await getViewer();
-  const [watching, actions, h2h, standings] = await Promise.all([
-    watched(viewer?.id, "FIXTURE", [f.id]),
+  const upcoming = f.status === "SCHEDULED" && !f.playerStats.length;
+  const [watching, actions, h2h, standings, squads] = await Promise.all([
+    emailsFor(viewer?.id, f.id),
     f.hasActions ? getFixtureActions(f.id) : [],
     headToHead(f.homeTeamId, f.awayTeamId, f.replayOfId ?? f.id),
     getStandings(f.seasonId),
+    upcoming ? Promise.all([f.homeTeam, f.awayTeam].map((t) => getSquad(t.id, t.kind))) : null,
   ]);
   const shots = actions.filter((a) => a.type === "SHOT");
   const passes = actions.some((a) => a.type === "PASS");
@@ -51,21 +55,29 @@ export default async function MatchPage({ params }: Props) {
     : [];
   const table = standings.map((g) => ({ ...g, table: g.table.filter((r) => teams.some((t) => t.id === r.teamId)) })).filter((g) => g.table.length > 0);
   const facts = [["Venue", f.venue], ["Referee", f.referee], ["Attendance", f.attendance ? formatNumber(f.attendance) : null]].filter(([, v]) => v);
+  const jumps = [["lineups", upcoming ? "Squads" : "Line-ups"], ...(upcoming ? [] : [["events", "Events"], ["statistics", "Team statistics"]]), ...(f.playerStats.length ? [["players", "Player statistics"]] : []), ["history", "Head to head"]];
   return (
     <>
       <MatchLive
         key={f.id}
         initial={toLiveState(f)}
+        nav={
+          <nav aria-label="On this page" className="scroll-x border-b border-line">
+            <ul className="wrap flex gap-1">
+              {jumps.map(([id, text]) => <li key={id}><a href={`#${id}`} className="flex min-h-12 items-center whitespace-nowrap px-3 font-medium text-soft hover:text-lime">{text}</a></li>)}
+            </ul>
+          </nav>
+        }
         actions={
           <>
-            <WatchButton entityType="FIXTURE" entityId={f.id} name={`${f.homeTeam.name} v ${f.awayTeam.name}`} initial={watching.has(f.id)} signedIn={Boolean(viewer)} />
+            <MatchWatch fixtureId={f.id} name={`${f.homeTeam.name} v ${f.awayTeam.name}`} watching={watching !== null} emails={watching ?? false} over={["FINISHED", "CANCELLED"].includes(f.status)} signedIn={Boolean(viewer)} mailReady={mailConfigured()} />
             <Link href={`/community?fixture=${f.id}`} className={buttonVariants({ variant: "secondary" })}>Discuss</Link>
           </>
         }
       />
       <div className="wrap">
         {facts.length ? <dl className="flex flex-wrap gap-x-10 gap-y-3 border-t border-line pt-6">{facts.map(([k, v]) => <div key={k}><dt className="text-sm text-muted">{k}</dt><dd className="font-medium">{v}</dd></div>)}</dl> : null}
-        <Section title="Line-ups"><Lineups f={f} /></Section>
+        <Section id="lineups" title={upcoming ? "Squads" : "Line-ups"}><Lineups f={f} squads={squads} /></Section>
         {f.status !== "SCHEDULED" && !f.isReplay ? (
           <Section title="Pitch maps">
             {shots.length ? (
@@ -77,9 +89,9 @@ export default async function MatchPage({ params }: Props) {
             ) : <NoCoordinates what="this match" />}
           </Section>
         ) : null}
-        {f.playerStats.length ? <Section title="Player statistics"><PlayerTable f={f} /></Section> : null}
+        {f.playerStats.length ? <Section id="players" title="Player statistics"><PlayerTable f={f} /></Section> : null}
         <div className="grid gap-x-14 lg:grid-cols-2">
-          <Section title="Head to head">
+          <Section id="history" title="Head to head">
             {h2h.total ? (
               <>
                 <p className="mb-3 text-soft">{h2h.total} {h2h.total === 1 ? "match" : "matches"} in our data: {f.homeTeam.name} won {h2h.aWins}, {f.awayTeam.name} won {h2h.bWins}, {h2h.draws} drawn.</p>

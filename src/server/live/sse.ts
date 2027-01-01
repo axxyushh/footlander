@@ -7,8 +7,9 @@ const HEARTBEAT_MS = 20_000;
  * Server-Sent Events stream. The first message is the current state, so a browser that
  * reconnects is caught up at once and needs no event history.
  */
-export function liveStream(request: Request, target: number | "all", initial: () => Promise<LiveMessage[]>): Response {
-  if (!realtimeAvailable()) return Response.json({ error: { code: "realtime_unavailable", message: "Live updates need Redis. The page will refresh itself instead." } }, { status: 503 });
+export async function liveStream(request: Request, target: number | "all", initial: () => Promise<LiveMessage[]>): Promise<Response> {
+  // No Redis: 204 tells the browser not to reconnect, and the page falls back to refreshing itself.
+  if (!(await realtimeAvailable())) return new Response(null, { status: 204 });
   if (hub().connections >= MAX_CONNECTIONS) return Response.json({ error: { code: "busy", message: "Too many live viewers right now." } }, { status: 503, headers: { "retry-after": "30" } });
   const encoder = new TextEncoder();
   let cleanup = () => undefined as void;

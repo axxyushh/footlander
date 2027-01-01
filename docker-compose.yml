@@ -41,6 +41,9 @@ services:
       AUTH_DEV_MODE: ${AUTH_DEV_MODE:-true}
       ALLOW_NONCOMMERCIAL_DATA: ${ALLOW_NONCOMMERCIAL_DATA:-false}
       API_FOOTBALL_KEY: ${API_FOOTBALL_KEY:-}
+      FOOTBALL_DATA_KEY: ${FOOTBALL_DATA_KEY:-}
+      SMTP_URL: ${SMTP_URL:-}
+      EMAIL_FROM: ${EMAIL_FROM:-}
       SENTRY_DSN: ${SENTRY_DSN:-}
     depends_on:
       postgres: { condition: service_healthy }

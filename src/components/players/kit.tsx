@@ -9,7 +9,7 @@ function isLight(hex: string): boolean {
 }
 
 /**
- * Stands in for a portrait. None of the open sources license player photographs, so the card
+ * Stands in when there is no freely licensed photo of a player: the card
  * shows the back of a plain shirt in the team's colours with the player's number.
  */
 export function Kit({ colour, altColour, number, surname, className }: { colour: string | null | undefined; altColour: string | null | undefined; number: number | null; surname: string; className?: string }) {

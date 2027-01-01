@@ -22,3 +22,9 @@ export const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v
 export async function plainParams(searchParams: SearchParams): Promise<Record<string, string | undefined>> {
   return Object.fromEntries(Object.entries(await searchParams).map(([k, v]) => [k, first(v)]));
 }
+
+/** 1st, 2nd, 3rd, 11th. */
+export function ordinal(n: number): string {
+  const rule = new Intl.PluralRules("en", { type: "ordinal" }).select(n);
+  return `${n}${{ one: "st", two: "nd", few: "rd", other: "th", zero: "th", many: "th" }[rule]}`;
+}

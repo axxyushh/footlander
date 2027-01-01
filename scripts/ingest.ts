@@ -30,7 +30,14 @@ const JOBS: Record<string, () => Promise<unknown>> = {
   statsbomb: async () => (await import("@/server/ingest/statsbomb")).ingestStatsbomb(values.only?.split(","), values.force),
   fjelstul: async () => (await import("@/server/ingest/fjelstul")).ingestFjelstul(values.refresh),
   openfootball: async () => (await import("@/server/ingest/openfootball")).ingestOpenfootball(),
+  thesportsdb: async () => (await import("@/server/ingest/badges")).ingestBadges(),
+  careers: async () => (await import("@/server/ingest/careers")).ingestCareers(values.refresh),
+  wikipedia: async () => (await import("@/server/ingest/clubs")).ingestClubs(values.refresh),
+  wikimedia: async () => (await import("@/server/ingest/wikimedia")).ingestPhotos(),
 };
+
+/** Jobs not named after their source. */
+const SOURCE: Record<string, ProviderKey> = { careers: "wikipedia" };
 
 async function main() {
   const wanted = positionals.length === 0 || positionals[0] === "all" ? Object.keys(JOBS) : positionals;
@@ -40,7 +47,7 @@ async function main() {
     const job = JOBS[name];
     if (!job) throw new Error(`Unknown source "${name}". Choose from: ${Object.keys(JOBS).join(", ")}, all.`);
     try {
-      assertLicensed(name as ProviderKey, env());
+      assertLicensed(SOURCE[name] ?? (name as ProviderKey), env());
     } catch (err) {
       if (!(err instanceof LicenceError) || positionals.includes(name)) throw err;
       logger.warn(`Skipping ${name}: ${err.message}`);

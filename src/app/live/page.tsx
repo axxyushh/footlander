@@ -25,12 +25,12 @@ export default async function LivePage({ searchParams }: { searchParams: SearchP
   const [live, fixtures] = await Promise.all([listLive(), listFixtures({ kickoffAt: range, isReplay: false }, { take: 200 })]);
   const groups = [...Map.groupBy(fixtures, (f) => f.competition.id).values()].sort((a, b) => a[0]!.competition.tier - b[0]!.competition.tier || a[0]!.competition.name.localeCompare(b[0]!.competition.name));
   const nearest = fixtures.length ? null : await db.fixture.findFirst({ where: { isReplay: false, status: "SCHEDULED", kickoffAt: { gte: range.lt } }, orderBy: { kickoffAt: "asc" }, select: { kickoffAt: true } });
-  const feed = Boolean(env().API_FOOTBALL_KEY);
+  const feed = Boolean(env().API_FOOTBALL_KEY || env().FOOTBALL_DATA_KEY);
   const next = nearest ? new Date(nearest.kickoffAt.getTime() + offset * 60_000).toISOString().slice(0, 10) : null;
   return (
     <div className="wrap">
       <PageHeader title="Live">Scores as they happen, and every match by day.</PageHeader>
-      {!feed ? <Notice title="No live score provider is connected">Fixtures and past results are real, but scores will not update during play until an API-Football key is added. Matches tagged Replay are finished games played back to show how live coverage works.</Notice> : null}
+      {!feed ? <Notice title="No live score provider is connected">Fixtures and past results are real, but scores will not update during play until a football-data.org or API-Football key is added. Matches tagged Replay are finished games played back to show how live coverage works.</Notice> : null}
       <Section title="Playing now"><LiveList initial={live} /></Section>
       <Section title={formatDay(day)} aside={<DayNav day={day} offset={offset} explicit={explicit} />}>
         {groups.length ? (

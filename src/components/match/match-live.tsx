@@ -2,7 +2,8 @@
 
 import { ArrowLeftRight, CircleDot, MonitorPlay, OctagonAlert } from "lucide-react";
 import Link from "next/link";
-import { useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useLive } from "@/hooks/use-live";
 import { api } from "@/lib/api-client";
 import { formatDay, formatMinute } from "@/lib/format";
@@ -10,6 +11,7 @@ import type { FixtureDto, LiveState } from "@/server/queries/fixtures";
 import { cn } from "@/lib/utils";
 import { Crest } from "../ui/badges";
 import { Tag } from "../ui/states";
+import { Face } from "./face";
 import { isPlaying } from "./fixture-row";
 import { Freshness } from "./freshness";
 import { LocalTime } from "./local-time";
@@ -28,7 +30,7 @@ function EventIcon({ type }: { type: Event["type"] }) {
 }
 
 function EventText({ e }: { e: Event }) {
-  const name = (p: Event["player"]) => (p ? <Link href={`/players/${p.slug}`} className="font-semibold hover:text-lime">{p.name}</Link> : <span className="font-semibold">Unknown player</span>);
+  const name = (p: { slug: string; name: string } | null) => (p ? <Link href={`/players/${p.slug}`} className="font-semibold hover:text-lime">{p.name}</Link> : <span className="font-semibold">Unknown player</span>);
   if (GOALS.includes(e.type)) return <>{name(e.player)}<span className="block text-sm text-muted">{e.type === "OWN_GOAL" ? "Own goal" : e.type === "PENALTY_GOAL" ? "Penalty" : e.related ? `Assist ${e.related.name}` : "Goal"}</span></>;
   if (e.type === "SUBSTITUTION") return <>{name(e.player)}<span className="block text-sm text-muted">{e.related ? `for ${e.related.name}` : "comes on"}</span></>;
   const text: Partial<Record<Event["type"], string>> = { YELLOW_CARD: "Yellow card", RED_CARD: "Red card", SECOND_YELLOW: "Second yellow card", PENALTY_MISSED: `Penalty ${e.detail ?? "missed"}`, VAR: `VAR: ${e.detail ?? "check"}` };
@@ -50,7 +52,10 @@ function Timeline({ state }: { state: LiveState }) {
             <span className="text-center font-display text-lg font-semibold tabular-nums md:col-start-3 md:row-start-1">{formatMinute(e.minute, e.addedMinute)}</span>
             <span className={cn("grid place-items-center md:row-start-1", e.side === "home" ? "md:col-start-2" : "md:col-start-4")}><EventIcon type={e.type} /></span>
             <span className={cn("min-w-0 md:row-start-1", e.side === "home" ? "md:col-start-1 md:text-right" : "md:col-start-5")}>
-              <EventText e={e} />
+              <span className={cn("flex items-center gap-3", e.side === "home" && "md:flex-row-reverse")}>
+                {e.player ? <Face name={e.player.name} photoUrl={e.player.photoUrl} number={null} team={e.side === "home" ? state.fixture.home : state.fixture.away} className="size-10" /> : null}
+                <span className="min-w-0"><EventText e={e} /></span>
+              </span>
               <span className="text-sm text-muted md:hidden">{e.side === "home" ? state.fixture.home.shortName : state.fixture.away.shortName}</span>
             </span>
             {GOALS.includes(e.type) && e.homeScore !== null ? <span className="col-start-3 font-display font-semibold tabular-nums text-lime md:col-start-3 md:row-start-2 md:text-center">{e.homeScore}–{e.awayScore}</span> : null}
@@ -91,8 +96,8 @@ function StatBars({ state }: { state: LiveState }) {
                 <dd className={cn("w-16 text-right", a > h ? "font-semibold" : "text-soft")}>{show(k, a, unit)}</dd>
               </div>
               <div aria-hidden className="mt-1 flex h-1.5 gap-0.5">
-                <span className="bg-series-1 transition-[width] duration-500" style={{ width: `${(100 * h) / total}%` }} />
-                <span className="flex-1 bg-series-2" />
+                {h + a ? <><span className="bg-series-1 transition-[width] duration-500" style={{ width: `${(100 * h) / total}%` }} />
+                <span className="flex-1 bg-series-2" /></> : <span className="flex-1 bg-line" />}
               </div>
             </div>
           );
@@ -109,7 +114,7 @@ function StatusLine({ f }: { f: FixtureDto }) {
 }
 
 /** Score, timeline and statistics. All three redraw from the same live message. */
-export function MatchLive({ initial, actions }: { initial: LiveState; actions: ReactNode }) {
+export function MatchLive({ initial, actions, nav }: { initial: LiveState; actions: ReactNode; nav?: ReactNode }) {
   const [state, setState] = useState(initial);
   const url = `/api/v1/fixtures/${initial.fixture.id}`;
   // A finished match cannot change under the reader, so it holds no connection open.
@@ -117,6 +122,15 @@ export function MatchLive({ initial, actions }: { initial: LiveState; actions: R
   const accept = (next: LiveState) => setState((old) => (next.fixture.lastSyncedAt >= old.fixture.lastSyncedAt ? next : old));
   const connection = useLive<{ kind: "match"; state: LiveState }>(follow ? `${url}/stream` : null, (m) => accept(m.state), async () => accept((await api<LiveState>(url)).data));
   const f = state.fixture;
+  // Line-ups, cards and changes further down are drawn on the server. Ask for them again when something happens.
+  const router = useRouter();
+  const seen = useRef(`${initial.events.length}:${initial.fixture.status}`);
+  const now = `${state.events.length}:${f.status}`;
+  useEffect(() => {
+    if (seen.current === now) return;
+    seen.current = now;
+    router.refresh();
+  }, [now, router]);
   const scorers = (side: "home" | "away") => state.events.filter((e) => GOALS.includes(e.type) && (e.type === "OWN_GOAL" ? e.side !== side : e.side === side));
   const team = (t: FixtureDto["home"], side: "home" | "away") => (
     <div className="min-w-0 text-center">
@@ -149,9 +163,10 @@ export function MatchLive({ initial, actions }: { initial: LiveState; actions: R
           <div className="mt-5 flex flex-wrap justify-center gap-3">{actions}</div>
         </div>
       </div>
+      {nav}
       <div className="wrap grid gap-x-14 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <section className="py-8"><h2 className="mb-4 text-2xl font-semibold">Match events</h2><Timeline state={state} /></section>
-        <section className="py-8"><h2 className="mb-4 text-2xl font-semibold">Team statistics</h2><StatBars state={state} /></section>
+        <section id="events" className="py-8"><h2 className="mb-4 text-2xl font-semibold">Match events</h2><Timeline state={state} /></section>
+        <section id="statistics" className="py-8"><h2 className="mb-4 text-2xl font-semibold">Team statistics</h2><StatBars state={state} /></section>
       </div>
     </>
   );

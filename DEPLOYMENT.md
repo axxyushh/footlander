@@ -34,7 +34,8 @@ These images were written and reviewed, but not built on the machine that produc
 | `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY` | yes (the first at build too) | both or neither | Production Clerk keys |
 | `AUTH_DEV_MODE` | `false` | `false` | |
 | `ALLOW_NONCOMMERCIAL_DATA` | yes | yes | `true` only if the site earns nothing |
-| `API_FOOTBALL_*` | | yes | For live scores |
+| `FOOTBALL_DATA_KEY` or `API_FOOTBALL_*` | yes | yes | For live scores |
+| `SMTP_URL`, `EMAIL_FROM` | yes | yes | For emails. Send from a domain with SPF and DKIM set up |
 | `SENTRY_DSN`, `NEXT_PUBLIC_SENTRY_DSN` | yes | first only | Optional |
 
 ## Each release

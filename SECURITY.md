@@ -5,7 +5,7 @@
 | Risk | Protection |
 |---|---|
 | Impersonation | The user comes from the server session only. No endpoint accepts a user ID for the caller |
-| Missing permission checks | `route()` declares `auth` per endpoint: signed in, moderator or administrator. Ownership is checked in the service |
+| Missing permission checks | `route()` needs an account unless an endpoint says `open`, and declares `auth` for moderators and administrators. `src/proxy.ts` sends visitors to sign-in for every page not listed in `open-pages.ts`. Ownership is checked in the service |
 | Development sign-in in production | The app refuses to start with `AUTH_DEV_MODE=true` and `APP_ENV=production` |
 | Cross-site writes | Every write must come from the site's own origin |
 | Injected scripts | Per-request nonce content policy. User text is rendered as text, never as HTML |
@@ -13,6 +13,7 @@
 | Bad input | Zod checks path, query and body. Bodies over 100 kB are refused |
 | Flooding | Rate limits per user or address, shared through Redis |
 | Leaked keys | Provider, database and Clerk secrets are read on the server only. `.env` is git-ignored |
+| Unwanted email | Off until asked for. Every match email has a signed one-click unsubscribe that works without signing in |
 | Abuse | Reports, blocks, a moderation queue and an audit log |
 | Privacy | Account deletion removes the user's content. Sentry is set not to collect personal data, and logs redact credentials |
 

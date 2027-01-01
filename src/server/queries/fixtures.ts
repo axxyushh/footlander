@@ -2,7 +2,7 @@ import { cache } from "react";
 import type { FixtureStatus, Prisma } from "@/generated/prisma/client";
 import { db } from "../db";
 
-const TEAM = { select: { id: true, slug: true, name: true, shortName: true, colour: true, altColour: true, kind: true, countryCode: true, gender: true } } as const;
+const TEAM = { select: { id: true, slug: true, name: true, shortName: true, colour: true, altColour: true, badgeUrl: true, kind: true, countryCode: true, gender: true } } as const;
 
 export const fixtureListInclude = {
   homeTeam: TEAM,
@@ -90,10 +90,10 @@ export const getFixture = cache(async (id: number) => {
       events: {
         where: { voidedAt: null },
         orderBy: [{ sequence: "asc" }, { id: "asc" }],
-        include: { player: { select: { slug: true, shortName: true, fullName: true } }, relatedPlayer: { select: { slug: true, shortName: true, fullName: true } } },
+        include: { player: { select: { slug: true, shortName: true, fullName: true, photoUrl: true } }, relatedPlayer: { select: { slug: true, shortName: true, fullName: true } } },
       },
       teamStats: true,
-      playerStats: { include: { player: { select: { id: true, slug: true, shortName: true, fullName: true } } }, orderBy: [{ started: "desc" }, { gridSlot: "asc" }, { shirtNumber: "asc" }] },
+      playerStats: { include: { player: { select: { id: true, slug: true, shortName: true, fullName: true, photoUrl: true, primaryPosition: true } } }, orderBy: [{ started: "desc" }, { gridSlot: "asc" }, { shirtNumber: "asc" }] },
     },
   });
 });
@@ -109,7 +109,7 @@ export function toLiveState(f: FixtureDetail) {
       minute: e.minute,
       addedMinute: e.addedMinute,
       side: e.teamId === f.homeTeamId ? ("home" as const) : e.teamId === f.awayTeamId ? ("away" as const) : null,
-      player: e.player ? { slug: e.player.slug, name: e.player.shortName } : null,
+      player: e.player ? { slug: e.player.slug, name: e.player.shortName, photoUrl: e.player.photoUrl } : null,
       related: e.relatedPlayer ? { slug: e.relatedPlayer.slug, name: e.relatedPlayer.shortName } : null,
       detail: e.detail,
       homeScore: e.homeScore,

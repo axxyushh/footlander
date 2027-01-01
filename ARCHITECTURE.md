@@ -50,19 +50,23 @@ Pages call `server/queries` directly. The browser calls `/api/v1`. Both use the 
 
 **Fantasy points are a ledger.** Rows are only added. The unique key makes re-scoring harmless, and a corrected statistic adds a reversal row.
 
-**Redis is optional for the site.** Without it, caching is off and rate limits count per process. The worker requires it.
+**Redis is optional on one machine.** Without it, caching is off, rate limits count per process, pages refresh instead of streaming, and the worker runs its jobs on timers. Replays and several workers need it.
 
-**Pages render per request.** A nonce-based content policy needs it. Expensive reads are cached in Redis and discarded when data changes; public API responses carry CDN lifetimes.
+**Emails go through an outbox.** An event writes one row per reader, and a unique key stops a second. The worker sends the rows, retries failures, and drops what is too late to be useful. Addresses are read from Clerk when sending and never stored.
+
+**Pages render per request.** A nonce-based content policy needs it. Expensive reads are cached in Redis and discarded when data changes; open API responses carry CDN lifetimes, and members-only ones are never shared.
 
 ## Worker jobs
 
 | Job | When | Does |
 |---|---|---|
 | `live` | Every 15 s or slower, to fit `API_FOOTBALL_DAILY_LIMIT` | Polls only while a match is near or in play |
-| `schedule` | 04:15 UTC daily | Fixture list from the live provider |
+| `schedule` | At start, then 04:15 UTC daily | Fixture list from the live provider |
 | `datasets` | 05:40 UTC daily | Refreshes openfootball, and 11footy where licensed |
 | `reminders` | Every minute | Kick-off notices for watched matches |
 | `fantasy` | Every 15 minutes | Scores finished matches |
+| `mail` | Every 15 s | Sends waiting emails |
+| `photos` | Weekly | Looks for new player photos |
 | `replay` | On request | Plays a finished match |
 
 Failed jobs retry four times with growing delays, then stay in the queue's failed list and go to Sentry.

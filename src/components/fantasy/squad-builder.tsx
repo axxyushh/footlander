@@ -6,7 +6,9 @@ import { useEffect, useMemo, useState, useTransition } from "react";
 import { api, errorText } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 import { lineupProblems, MAX_PER_CLUB, SQUAD, SQUAD_SIZE, squadProblems } from "@/server/fantasy/rules";
-import { Kit, surnameOf } from "../players/kit";
+import type { FantasyRow } from "@/server/queries/fantasy";
+import { surnameOf } from "../players/kit";
+import { Avatar } from "./avatar";
 import { Button } from "../ui/button";
 import { Dialog, DialogContent } from "../ui/dialog";
 import { Field, Input, Select } from "../ui/field";
@@ -21,17 +23,13 @@ export interface BuilderPlayer {
   team: string;
   colour: string | null;
   altColour: string | null;
+  photoUrl: string | null;
   price: number;
   starter: boolean;
   bench: number | null;
 }
-interface ApiPlayer {
-  playerId: number;
-  position: Position;
-  teamId: number;
-  price: number;
-  player: { shortName: string; fullName: string; currentTeam: { shortName: string; colour: string | null; altColour: string | null } | null };
-}
+type ApiPlayer = FantasyRow;
+const SORTS = [["points", "Points this season"], ["form", "Form, last 5"], ["past", "Points last season"], ["price", "Price"], ["goals", "Goals"]] as const;
 
 const ORDER: Position[] = ["GOALKEEPER", "DEFENDER", "MIDFIELDER", "FORWARD"];
 const PLURAL: Record<Position, string> = { GOALKEEPER: "goalkeepers", DEFENDER: "defenders", MIDFIELDER: "midfielders", FORWARD: "forwards" };
@@ -89,7 +87,7 @@ export function SquadBuilder({ gameId, budget, teams, team, initial, captain, vi
     // Replacing someone keeps the place that opened up, so the formation does not change.
     const empty = squad.length === SQUAD_SIZE - 1 ? { starter: starters.length < 11, bench: starters.length < 11 ? null : ([1, 2, 3, 4].find((n) => !bench.some((b) => b.bench === n)) ?? 4) } : { starter: false, bench: null };
     const slot = initial.length ? empty : { starter: false, bench: null };
-    update([...squad, { playerId: p.playerId, name: p.player.shortName, position: p.position, teamId: p.teamId, team: p.player.currentTeam?.shortName ?? "", colour: p.player.currentTeam?.colour ?? null, altColour: p.player.currentTeam?.altColour ?? null, price: p.price, ...slot }]);
+    update([...squad, { playerId: p.playerId, name: p.shortName, position: p.position, teamId: p.teamId, team: p.team.shortName, colour: p.team.colour, altColour: p.team.altColour, photoUrl: p.photoUrl, price: p.price, ...slot }]);
     setChoosing(null);
   };
   const remove = (id: number) => {
@@ -130,7 +128,7 @@ export function SquadBuilder({ gameId, budget, teams, team, initial, captain, vi
   const tile = (p: BuilderPlayer) => (
     <li key={p.playerId} className="relative w-[4.25rem] sm:w-24">
       <button type="button" onClick={() => swap(p.playerId)} disabled={locked || !full} aria-pressed={selected === p.playerId} aria-label={`${p.name}, ${p.team}, ${p.price.toFixed(1)} million${p.playerId === capt ? ", captain" : p.playerId === vc ? ", vice-captain" : ""}. ${selected === null ? "Select to swap" : "Swap with this player"}`} className={cn("w-full rounded-control p-1 text-center disabled:cursor-default", selected === p.playerId ? "bg-lime/20 ring-2 ring-lime" : full && !locked && "hover:bg-black/25")}>
-        <Kit colour={p.colour} altColour={p.altColour} number={null} surname={surnameOf(p.name)} className="mx-auto w-12 sm:w-16" />
+        <Avatar name={p.name} photoUrl={p.photoUrl} colour={p.colour} altColour={p.altColour} className="mx-auto size-12 sm:size-16" />
         <span className="mt-0.5 block truncate text-[0.8125rem] font-semibold sm:text-sm">{surnameOf(p.name)}</span>
         <span className="block text-xs tabular-nums text-soft">{p.price.toFixed(1)}m</span>
       </button>
@@ -209,8 +207,9 @@ function Chooser({ gameId, position, teams, left, squad, onPick, onClose }: { ga
   const reserve = Math.max(0, SQUAD_SIZE - squad.length - 1) * 4;
   const affordable = left - reserve;
   const [cheap, setCheap] = useState(true);
+  const [sort, setSort] = useState<string>("points");
   const [state, setState] = useState<{ key: string; players: ApiPlayer[]; error?: string }>({ key: "", players: [] });
-  const key = useMemo(() => new URLSearchParams({ game: String(gameId), position, pageSize: "60", ...(q.trim() ? { q: q.trim() } : {}), ...(team ? { team } : {}), ...(cheap ? { maxPrice: affordable.toFixed(1) } : {}) }).toString(), [gameId, position, q, team, cheap, affordable]);
+  const key = useMemo(() => new URLSearchParams({ game: String(gameId), position, sort, pageSize: "60", ...(q.trim() ? { q: q.trim() } : {}), ...(team ? { team } : {}), ...(cheap ? { maxPrice: affordable.toFixed(1) } : {}) }).toString(), [gameId, position, q, team, cheap, affordable, sort]);
   useEffect(() => {
     const abort = new AbortController();
     const timer = setTimeout(() => {
@@ -230,6 +229,7 @@ function Chooser({ gameId, position, teams, left, squad, onPick, onClose }: { ga
         <div className="grid grid-cols-2 gap-3">
           <Field label="Name"><Input value={q} onChange={(e) => setQ(e.target.value)} type="search" /></Field>
           <Field label="Club"><Select value={team} onChange={(e) => setTeam(e.target.value)}><option value="">Any club</option>{teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</Select></Field>
+          <Field label="Sort by" className="col-span-2"><Select value={sort} onChange={(e) => setSort(e.target.value)}>{SORTS.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</Select></Field>
         </div>
         <label className="mt-2 flex min-h-11 cursor-pointer items-center gap-3 text-soft"><input type="checkbox" checked={cheap} onChange={(e) => setCheap(e.target.checked)} className="size-5 accent-lime" /> Only players I can afford ({affordable.toFixed(1)}m or less)</label>
         <ul className="mt-2 h-[45dvh] overflow-y-auto border-t border-line" aria-busy={state.key !== key}>
@@ -237,8 +237,9 @@ function Chooser({ gameId, position, teams, left, squad, onPick, onClose }: { ga
             const crowded = (clubs.get(p.teamId) ?? 0) >= MAX_PER_CLUB;
             return (
               <li key={p.playerId} className="border-b border-line">
-                <button type="button" disabled={crowded} onClick={() => onPick(p)} className="flex min-h-14 w-full items-center justify-between gap-4 px-1 text-left hover:bg-raised disabled:opacity-45">
-                  <span className="min-w-0"><span className="block truncate font-medium">{p.player.fullName}</span><span className="block truncate text-sm text-muted">{p.player.currentTeam?.shortName}{crowded ? `, already ${MAX_PER_CLUB} from this club` : ""}</span></span>
+                <button type="button" disabled={crowded} onClick={() => onPick(p)} className="flex min-h-16 w-full items-center gap-3 px-1 py-2 text-left hover:bg-raised disabled:opacity-45">
+                  <Avatar name={p.name} photoUrl={p.photoUrl} colour={p.team.colour} altColour={p.team.altColour} />
+                  <span className="min-w-0 flex-1"><span className="block truncate font-medium">{p.name}</span><span className="block truncate text-sm text-muted">{p.team.shortName}{crowded ? `, already ${MAX_PER_CLUB} from this club` : `, ${p.points} pts${p.form !== null ? `, form ${p.form.toFixed(1)}` : ""}${p.past[0]?.points != null ? `, ${p.past[0].points} last season` : ""}`}</span></span>
                   <span className="font-display text-lg font-semibold tabular-nums">{p.price.toFixed(1)}m</span>
                 </button>
               </li>

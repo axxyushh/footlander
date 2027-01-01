@@ -12,7 +12,7 @@ export const transferFilters = z.object({
 });
 export type TransferFilters = z.infer<typeof transferFilters>;
 
-const TEAM = { select: { id: true, slug: true, name: true, shortName: true, colour: true, altColour: true, kind: true, countryCode: true } } as const;
+const TEAM = { select: { id: true, slug: true, name: true, shortName: true, colour: true, altColour: true, badgeUrl: true, kind: true, countryCode: true } } as const;
 export const transferInclude = { player: { select: { id: true, slug: true, fullName: true, nationalityCode: true, positionGroup: true } }, fromTeam: TEAM, toTeam: TEAM } satisfies Prisma.TransferInclude;
 export type TransferRow = Prisma.TransferGetPayload<{ include: typeof transferInclude }>;
 

@@ -7,7 +7,7 @@ import { db } from "@/server/db";
 
 export const metadata: Metadata = { title: "Data sources", description: "Where every number on Footlander comes from, under which licence, and what is missing." };
 
-const USAGE: Record<string, string> = { ANY: "Allowed on any deployment", NONCOMMERCIAL: "Non-commercial deployments only", LOCAL_RESEARCH: "Local research only" };
+const USAGE: Record<string, string> = { ANY: "Allowed on any deployment", NONCOMMERCIAL: "Non-commercial deployments only", LOCAL_RESEARCH: "Local research only", DEVELOPMENT: "Development only, never on a public site" };
 
 export default async function DataSourcesPage() {
   const sources = await cached("data-sources", 300, async () => {
@@ -45,7 +45,7 @@ export default async function DataSourcesPage() {
       </Section>
       <Section title="What we do not have">
         <ul className="max-w-prose list-disc space-y-2 pl-5 text-soft">
-          <li>Player photographs and club badges. No open source licenses them, so shirts and plain shields stand in.</li>
+          <li>Badges of some smaller or former clubs, and photos of players nobody has published under a free licence. Plain shields and drawn shirts stand in. <a href="/photo-credits" className="link">Photo credits</a></li>
           <li>A player rating. We would need to publish and test a method first.</li>
           <li>Transfer fees, rumours and market values, until a licensed provider is connected.</li>
           <li>Height, weight and preferred foot for most players.</li>

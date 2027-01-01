@@ -27,7 +27,7 @@ export function SearchBox({
   autoFocus,
 }: {
   label?: string;
-  kind?: "player";
+  kind?: "player" | "club";
   onPick?: (s: Suggestion) => void;
   className?: string;
   autoFocus?: boolean;
@@ -84,7 +84,7 @@ export function SearchBox({
         aria-activedescendant={active >= 0 ? `${id}-${active}` : undefined}
         autoComplete="off"
         autoFocus={autoFocus}
-        placeholder={kind ? "Search for a player" : "Search players, teams…"}
+        placeholder={kind ? `Search for a ${kind}` : "Search players, teams…"}
         value={text}
         onFocus={() => setOpen(true)}
         onChange={(e) => {

@@ -1,3 +1,4 @@
+import { dropRepeats, shotX } from "@/server/ingest/shots";
 import { describe, expect, it } from "vitest";
 import { parseEnv, authMode } from "@/lib/env";
 import { countryCode } from "@/server/ingest/countries";
@@ -100,5 +101,27 @@ describe("pitch maths", () => {
     const starters = [1, 2].map((playerId) => ({ playerId, name: String(playerId), shirt: playerId }));
     const net = buildPassNetwork([act({}), act({ playerId: 2, recipientId: 1 }), act({ success: false }), act({ recipientId: 99 }), act({ minute: 70 })], starters, 60);
     expect(net.links).toEqual([{ a: 1, b: 2, count: 2 }]);
+  });
+});
+
+describe("shot locations", () => {
+  it("puts a shot measured from the wrong goal back where it was taken", () => {
+    expect(shotX(58.5, null, true)).toBe(93);
+    expect(shotX(92, 0.3, true)).toBe(92);
+    expect(shotX(58.5, null, false)).toBe(58.5);
+  });
+  it("drops the second feed's copy of a shot, one for one", () => {
+    const shot = (o: object) => ({ fixtureId: 1, playerId: 7, minute: 10, x: 92, y: 34, success: false, xg: null, ...o });
+    const a = shot({ xg: 0.3 });
+    const copy = shot({ x: 91, minute: 11 });
+    const second = shot({ x: 90 });
+    const far = shot({ x: 70 });
+    const other = shot({ playerId: 8 });
+    expect(dropRepeats([a, copy, second, far, other])).toEqual([a, second, far, other]);
+    const goal = shot({ success: true, xg: 0.4 });
+    expect(dropRepeats([goal, shot({ success: true, x: 70 })])).toEqual([goal]);
+    expect(dropRepeats([goal, shot({ success: true, x: 91, minute: 14 })])).toEqual([goal]);
+    const later = shot({ success: true, x: 80, minute: 60 });
+    expect(dropRepeats([goal, later])).toEqual([goal, later]);
   });
 });

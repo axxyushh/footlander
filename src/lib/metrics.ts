@@ -95,6 +95,8 @@ export interface Totals {
   line: StatLine;
   /** Metrics known for only some of the rows, so their total covers part of the period. */
   partial: string[];
+  /** For each partial metric, the rows that have it. Its per-90 rate and any comparison belong to these alone. */
+  cover: Record<string, { appearances: number; minutes: number | null; goals: number }>;
 }
 
 /** Adds stat rows. A metric missing from some rows is still totalled but reported as partial. */
@@ -103,13 +105,21 @@ export function sumRows(rows: StatRow[]): Totals {
   const lines = (played.length ? played : rows).map(flatten);
   const line: StatLine = {};
   const seen: Record<string, number> = {};
+  const cover: Totals["cover"] = {};
   for (const l of lines) {
     for (const [key, value] of Object.entries(l)) {
       line[key] = (line[key] ?? 0) + value;
       seen[key] = (seen[key] ?? 0) + 1;
+      const c = (cover[key] ??= { appearances: 0, minutes: 0, goals: 0 });
+      c.appearances += l.appearances ?? 0;
+      c.goals += l.goals ?? 0;
+      c.minutes = c.minutes === null || l.minutes === undefined ? null : c.minutes + l.minutes;
     }
   }
-  return { line: withRates(line), partial: Object.keys(seen).filter((k) => seen[k]! < lines.length) };
+  const partial = Object.keys(seen).filter((k) => seen[k]! < lines.length);
+  // Scored is known for more matches than taken, and together they would read as a wrong success rate.
+  if (partial.includes("penaltiesTaken")) delete line.penaltiesTaken;
+  return { line: withRates(line), partial, cover: Object.fromEntries(partial.map((k) => [k, cover[k]!])) };
 }
 
 export function withRates(line: StatLine): StatLine {

@@ -10,6 +10,8 @@ import { competitionFor, type CompetitionDef } from "../providers/competitions";
 import { announce } from "../notifications/notify";
 import { countryCode } from "./countries";
 import { download, fileSize, sha256File } from "./files";
+import { reconcileSeasons } from "./reconcile";
+import { dropRepeats, shotX, WRONG_END } from "./shots";
 import { chunk, IngestStore, seasonLabel, type FixtureRecord, type PlayerRecord, type TeamRecord } from "./store";
 
 const BASE = "https://github.com/fm-devlab/11footy-dataset/releases/latest/download";
@@ -251,10 +253,16 @@ export async function ingestElevenfooty(options: ElevenfootyOptions): Promise<Re
       });
       for (const part of chunk(facts, 5_000)) {
         await db.$executeRaw`
-          UPDATE "Player" p SET "currentTeamId" = x.team, "currentTeamAsOf" = x."asOf"::date, "shirtNumber" = x.shirt,
-                 "nationalTeamId" = coalesce(x.nation, p."nationalTeamId"), "updatedAt" = now()
-          FROM jsonb_to_recordset(${JSON.stringify(part)}::jsonb) AS x(id int, team int, "asOf" text, shirt int, nation int)
-          WHERE p.id = x.id AND (p."currentTeamId", p."shirtNumber", p."currentTeamAsOf") IS DISTINCT FROM (x.team, x.shirt, x."asOf"::date)`;
+          UPDATE "Player" p SET "nationalTeamId" = coalesce(x.nation, p."nationalTeamId"), "updatedAt" = now(),
+                 "currentTeamId" = CASE WHEN x.newer THEN x.team ELSE p."currentTeamId" END,
+                 "currentTeamAsOf" = CASE WHEN x.newer THEN x."asOf"::date ELSE p."currentTeamAsOf" END,
+                 "shirtNumber" = CASE WHEN x.newer THEN x.shirt ELSE p."shirtNumber" END
+          FROM (
+            SELECT r.*, q."currentTeamAsOf" IS NULL OR coalesce(r."asOf"::date >= q."currentTeamAsOf", false) AS newer
+            FROM jsonb_to_recordset(${JSON.stringify(part)}::jsonb) AS r(id int, team int, "asOf" text, shirt int, nation int) JOIN "Player" q ON q.id = r.id
+          ) x
+          WHERE p.id = x.id AND (p."nationalTeamId" IS DISTINCT FROM coalesce(x.nation, p."nationalTeamId")
+            OR (x.newer AND (p."currentTeamId", p."shirtNumber", p."currentTeamAsOf") IS DISTINCT FROM (x.team, x.shirt, x."asOf"::date)))`;
       }
 
       const totals = { fixtures: 0, goals: 0, playerSeasons: 0, detailed: 0 };
@@ -354,6 +362,7 @@ async function loadCompetition(store: IngestStore, sqlite: DatabaseSync, def: Co
       detailed += withDetail.length;
     }
   }
+  await reconcileSeasons([...seasonId.values()]);
   return { fixtures: records.length, goals, playerSeasons, detailed };
 }
 
@@ -365,7 +374,7 @@ async function loadGoals(sqlite: DatabaseSync, part: FixtureRecord[], ids: Map<s
   const byExternal = new Map(part.map((r) => [r.externalId, r]));
   const rows = sqlite
     .prepare(
-      `select e.*, s.x_m, s.y_m, s.xg, s.body_part, s.situation from match_events e left join shots s on s.shot_id = e.shot_id
+      `select e.*, s.x_m, s.y_m, e.match_id in (${WRONG_END}) wrong_end, s.xg, s.body_part, s.situation from match_events e left join shots s on s.shot_id = e.shot_id
        where e.match_id in (${part.map((r) => r.externalId).join(",")}) and e.kind in ('goal', 'penalty_goal', 'own_goal') and e.layer = ${GOAL_LAYER}
        order by e.match_id, e.sequence`,
     )
@@ -393,7 +402,7 @@ async function loadGoals(sqlite: DatabaseSync, part: FixtureRecord[], ids: Map<s
       type: own ? "Own goal" : g.kind === "penalty_goal" ? "Penalty" : goalType(str(g.situation) ?? str(g.detail), str(g.body_part)),
       isOwnGoal: own,
       bodyPart: str(g.body_part)?.replace("_", " ") ?? null,
-      x: num(g.x_m),
+      x: num(g.x_m) === null ? null : shotX(Number(g.x_m), num(g.xg), Boolean(g.wrong_end)),
       y: num(g.y_m),
       xg: num(g.xg),
       homeScore: num(g.score_home_after),
@@ -643,7 +652,7 @@ async function loadDetail(sqlite: DatabaseSync, part: FixtureRecord[], ids: Map<
   }
 
   const shots: Prisma.MatchActionCreateManyInput[] = [];
-  for (const [i, r] of (sqlite.prepare(`select * from shots where match_id in (${list}) and x_m is not null order by match_id, period, minute`).all() as Row[]).entries()) {
+  for (const [i, r] of (sqlite.prepare(`select *, match_id in (${WRONG_END}) wrong_end from shots where match_id in (${list}) and x_m is not null order by match_id, period, minute`).all() as Row[]).entries()) {
     const teamId = T(r.team_id);
     if (teamId === null) continue;
     shots.push({
@@ -654,7 +663,7 @@ async function loadDetail(sqlite: DatabaseSync, part: FixtureRecord[], ids: Map<
       type: "SHOT",
       sequence: i,
       minute: Number(r.minute ?? 0),
-      x: Number(r.x_m),
+      x: shotX(Number(r.x_m), num(r.xg), Boolean(r.wrong_end)),
       y: Number(r.y_m),
       success: r.result === "goal",
       outcome: String(r.result).replace(/_/g, " "),
@@ -664,6 +673,7 @@ async function loadDetail(sqlite: DatabaseSync, part: FixtureRecord[], ids: Map<
     });
   }
 
+  const unique = dropRepeats(shots);
   const fixtureIds = part.map((r) => ids.get(r.externalId)!);
   const where = { fixtureId: { in: fixtureIds }, sourceKey: "11footy" };
   await db.$transaction(
@@ -676,7 +686,7 @@ async function loadDetail(sqlite: DatabaseSync, part: FixtureRecord[], ids: Map<
       for (const c of chunk([...lineups.values()], 2_000)) await tx.playerMatchStats.createMany({ data: c, skipDuplicates: true });
       for (const c of chunk(events, 2_000)) await tx.matchEvent.createMany({ data: c, skipDuplicates: true });
       await tx.fixtureTeamStats.createMany({ data: [...teamStats.values()], skipDuplicates: true });
-      for (const c of chunk(shots, 2_000)) await tx.matchAction.createMany({ data: c });
+      for (const c of chunk(unique, 2_000)) await tx.matchAction.createMany({ data: c });
       await tx.fixture.updateMany({ where: { id: { in: fixtureIds } }, data: { eventsSource: "11footy", statsSource: "11footy" } });
       const located = [...new Set(shots.map((s) => s.fixtureId))];
       await tx.fixture.updateMany({ where: { id: { in: located } }, data: { hasActions: true } });

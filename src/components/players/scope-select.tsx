@@ -19,7 +19,7 @@ export function ScopeSelect({ path, params, seasons, competitions, teams }: { pa
     <div className="grid gap-3 sm:grid-cols-3" aria-busy={pending}>
       <Field label="Season">
         <Select value={params.season ?? ""} onChange={(e) => go({ season: e.target.value, competition: "", team: "" })}>
-          <option value="">Career total</option>
+          <option value="">All seasons we hold</option>
           {seasons.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
         </Select>
       </Field>

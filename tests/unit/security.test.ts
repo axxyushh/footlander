@@ -1,3 +1,4 @@
+import { clerkPhoto } from "@/server/auth/photo";
 import { describe, expect, it } from "vitest";
 import { assertSameOrigin } from "@/server/api/route";
 import { createDevSession, readDevSession } from "@/server/auth/dev-session";
@@ -37,4 +38,13 @@ it("only runs scripts that carry the nonce", () => {
   const csp = contentSecurityPolicy("abc", false);
   expect(csp).toContain("'nonce-abc'");
   expect(csp).not.toMatch(/script-src[^;]*unsafe-(inline|eval)/);
+});
+
+describe("profile pictures", () => {
+  it("takes only a real picture, and only from Clerk", () => {
+    expect(clerkPhoto({ hasImage: true, imageUrl: "https://img.clerk.com/abc" })).toBe("https://img.clerk.com/abc");
+    expect(clerkPhoto({ hasImage: false, imageUrl: "https://img.clerk.com/stand-in" })).toBeNull();
+    expect(clerkPhoto({ hasImage: true, imageUrl: "https://evil.test/img.clerk.com/" })).toBeNull();
+    expect(clerkPhoto(null)).toBeNull();
+  });
 });

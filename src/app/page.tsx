@@ -1,16 +1,25 @@
 import Link from "next/link";
 import { FixtureRow } from "@/components/match/fixture-row";
 import { BuildUp } from "@/components/pitch/build-up";
+import { Kit, surnameOf } from "@/components/players/kit";
 import { PlayerCard } from "@/components/players/player-card";
+import { Portrait } from "@/components/players/portrait";
 import { buttonVariants } from "@/components/ui/button";
 import { Section } from "@/components/ui/page";
 import { EmptyState } from "@/components/ui/states";
 import { formatDay, formatMinute, formatNumber, seasonText } from "@/lib/format";
+import { Landing } from "@/components/landing/landing";
+import { authMode } from "@/lib/env";
+import { hasSession } from "@/server/auth/session";
 import { getViewer } from "@/server/auth/viewer";
 import { homeData } from "@/server/queries/home";
 import { watched } from "@/server/queries/watchlist";
 
 export default async function Home() {
+  return authMode() === "off" || (await hasSession()) ? <Discover /> : <Landing />;
+}
+
+async function Discover() {
   const [{ live, next, latest, scorers, season, counts, feature }, viewer] = await Promise.all([homeData(), getViewer()]);
   const watching = await watched(viewer?.id, "PLAYER", scorers.map((p) => p.id));
   const matches = live.length ? live : next;
@@ -45,6 +54,20 @@ export default async function Home() {
                 <span className="text-sm text-muted">Goal of the day. {feature.goal.competition.name}, {formatDay(String(feature.goal.scoredOn))}</span>
               </figcaption>
             </figure>
+          ) : scorers.length >= 3 ? (
+            <ul className="grid min-w-0 grid-cols-3 gap-2 sm:gap-3" aria-label="Leading scorers">
+              {scorers.slice(0, 3).map((p, n) => (
+                <li key={p.id} className={n === 0 ? "" : n === 1 ? "pt-6" : "pt-12"}>
+                  <Link href={`/players/${p.slug}`} className="group relative block aspect-[3/5] overflow-hidden rounded-panel border border-line bg-pitch-ink hover:border-lime">
+                    <Portrait src={p.photoUrl} name="" className="absolute inset-0 size-full object-cover object-[50%_18%]"><Kit colour={p.team?.colour} altColour={p.team?.altColour} number={p.shirtNumber} surname={surnameOf(p.name)} className="absolute inset-x-0 top-[14%] mx-auto w-[82%]" /></Portrait>
+                    <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/60 to-transparent px-3 pb-3 pt-12">
+                      <span className="block font-display text-3xl font-semibold leading-none text-lime tabular-nums">{p.stats?.goals ?? 0}<span className="sr-only"> goals</span></span>
+                      <span className="mt-1 block truncate font-semibold">{surnameOf(p.name)}</span>
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
           ) : null}
         </div>
       </div>

@@ -37,7 +37,7 @@ export async function comparePlayers(ids: number[], scope: Scope): Promise<Compa
       return {
         card,
         totals,
-        rates: (totals.line.minutes ?? 0) >= 90 ? comparableLine(totals.line, position) : {},
+        rates: (totals.line.minutes ?? 0) >= 90 ? comparableLine(totals.line, position, totals.cover) : {},
         percentiles: reference ? await getPercentiles(card.id, reference.seasonId, position) : null,
         seasons: [...years.values()].sort((a, b) => a.startYear - b.startYear),
       };

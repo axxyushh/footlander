@@ -28,6 +28,19 @@ export async function unwatch(userId: string, entityType: EntityType, entityId: 
   await db.watchlistItem.deleteMany({ where: { entityType, entityId, watchlist: { userId } } });
 }
 
+/** Null when the match is not watched, otherwise whether emails are on for it. */
+export async function emailsFor(userId: string | undefined, fixtureId: number): Promise<boolean | null> {
+  if (!userId) return null;
+  return (await db.watchlistItem.findFirst({ where: { entityType: "FIXTURE", entityId: fixtureId, watchlist: { userId } }, select: { emailUpdates: true } }))?.emailUpdates ?? null;
+}
+
+export async function setEmails(userId: string, entityType: EntityType, entityId: number, emailUpdates: boolean, timeZone?: string) {
+  const { count } = await db.watchlistItem.updateMany({ where: { entityType, entityId, watchlist: { userId } }, data: { emailUpdates } });
+  if (!count) throw notFound("That item is not on your watchlist, so it was");
+  // Emails are written on the server, which cannot see the reader's clock.
+  if (timeZone) await db.user.update({ where: { id: userId }, data: { timeZone } });
+}
+
 /** Which of these the viewer already watches. */
 export async function watched(userId: string | undefined, entityType: EntityType, ids: number[]): Promise<Set<number>> {
   if (!userId || ids.length === 0) return new Set();

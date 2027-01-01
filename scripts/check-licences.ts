@@ -15,6 +15,14 @@ async function main() {
       return [`${(err as Error).message} (${_count} records loaded)`];
     }
   });
+  const badges = await db.team.groupBy({ by: ["badgeSource"], where: { badgeSource: { not: null } }, _count: true });
+  for (const { badgeSource, _count } of badges) {
+    try {
+      assertLicensed(badgeSource as ProviderKey, env());
+    } catch (err) {
+      problems.push(`${(err as Error).message} (${_count} club badges loaded)`);
+    }
+  }
   if (problems.length) throw new Error(`Licence check failed:\n  ${problems.join("\n  ")}`);
   console.log(`Licence check passed for APP_ENV=${env().APP_ENV}: ${used.map((u) => u.providerKey).join(", ") || "no data"}.`);
 }

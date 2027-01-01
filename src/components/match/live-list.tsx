@@ -7,7 +7,8 @@ import type { FixtureDto } from "@/server/queries/fixtures";
 import { FixtureRow, isPlaying } from "./fixture-row";
 import { Freshness } from "./freshness";
 
-export function LiveList({ initial }: { initial: FixtureDto[] }) {
+/** Every match being played, kept up to date. */
+export function useLiveFixtures(initial: FixtureDto[]) {
   const [list, setList] = useState(initial);
   const connection = useLive<{ kind: "score"; fixture: FixtureDto }>(
     "/api/v1/fixtures/live/stream",
@@ -21,6 +22,11 @@ export function LiveList({ initial }: { initial: FixtureDto[] }) {
       }),
     async () => setList((await api<FixtureDto[]>("/api/v1/fixtures/live")).data),
   );
+  return { list, connection };
+}
+
+export function LiveList({ initial }: { initial: FixtureDto[] }) {
+  const { list, connection } = useLiveFixtures(initial);
   const latest = list.map((f) => f.lastSyncedAt).sort().at(-1);
   if (list.length === 0) return <p className="border-y border-line py-6 text-soft">No match in our competitions is being played right now. This list fills by itself when one kicks off.</p>;
   return (

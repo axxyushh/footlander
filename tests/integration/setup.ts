@@ -5,6 +5,9 @@ process.env.APP_ENV = "test";
 process.env.AUTH_DEV_MODE = "true";
 process.env.LOG_LEVEL = "silent";
 process.env.REDIS_URL = "";
+process.env.SMTP_URL = "smtp://127.0.0.1:2599";
+process.env.EMAIL_FROM = "hello@example.test";
+process.env.NEXT_PUBLIC_SITE_URL = "http://localhost:3000";
 process.env.CLERK_SECRET_KEY = "";
 process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY = "";
 

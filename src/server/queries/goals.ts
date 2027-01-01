@@ -22,7 +22,7 @@ export type GoalFilters = z.infer<typeof goalFilters>;
 export const goalInclude = {
   scorer: { select: { id: true, slug: true, fullName: true, nationalityCode: true } },
   assister: { select: { id: true, slug: true, fullName: true } },
-  team: { select: { id: true, slug: true, name: true, shortName: true, colour: true, altColour: true, kind: true, countryCode: true } },
+  team: { select: { id: true, slug: true, name: true, shortName: true, colour: true, altColour: true, badgeUrl: true, kind: true, countryCode: true } },
   competition: { select: { slug: true, name: true } },
   season: { select: { label: true } },
   fixture: { select: { id: true, homeGoals: true, awayGoals: true, homePens: true, awayPens: true, stage: true, matchday: true, venue: true, isDemo: true, homeTeam: { select: { id: true, name: true, shortName: true } }, awayTeam: { select: { id: true, name: true, shortName: true } } } },

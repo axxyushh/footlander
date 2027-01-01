@@ -4,23 +4,11 @@ import { mkdir, readFile, rename, stat } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { fetchWithRetry } from "../fetch";
+
+export { fetchWithRetry };
 
 const ROOT = path.resolve(process.env.DATA_DIR ?? ".data");
-
-export async function fetchWithRetry(url: string, init: RequestInit = {}, attempts = 4): Promise<Response> {
-  let last: unknown;
-  for (let i = 0; i < attempts; i++) {
-    try {
-      const res = await fetch(url, { ...init, signal: init.signal ?? AbortSignal.timeout(120_000) });
-      if (res.ok || (res.status < 500 && res.status !== 429)) return res;
-      last = new Error(`${res.status} from ${url}`);
-    } catch (err) {
-      last = err;
-    }
-    await new Promise((r) => setTimeout(r, 500 * 2 ** i + Math.random() * 250));
-  }
-  throw last instanceof Error ? last : new Error(String(last));
-}
 
 /** Downloads once into the git-ignored data folder. The temp name keeps half a file from being reused. */
 export async function download(url: string, relative: string, refresh = false): Promise<string> {

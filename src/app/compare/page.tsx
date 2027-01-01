@@ -63,7 +63,7 @@ export default async function ComparePage({ searchParams }: { searchParams: Sear
     <div className="wrap">
       {header}
       <div className="mt-6 grid max-w-2xl gap-3 sm:grid-cols-2">
-        <LinkSelect label="Season" name="season" path="/compare" params={raw} any="Whole careers" options={years.map((y) => ({ value: String(y), label: seasonText(y) }))} />
+        <LinkSelect label="Season" name="season" path="/compare" params={raw} any="All seasons we hold" options={years.map((y) => ({ value: String(y), label: seasonText(y) }))} />
         <LinkSelect label="Competition" name="competition" path="/compare" params={raw} any="All competitions" options={comps} />
       </div>
       {warnings.length ? <div className="mt-6"><Notice title="Read with care"><ul className="list-disc space-y-1 pl-5">{warnings.map((w) => <li key={w}>{w}</li>)}</ul></Notice></div> : null}

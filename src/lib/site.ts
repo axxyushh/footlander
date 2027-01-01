@@ -4,7 +4,7 @@ export const SITE = {
   description: "Players, matches, goals and transfers from football worldwide, with every number traced to its source.",
   developer: {
     name: "Ayush Srivastava",
-    portfolio: "https://ayushsrivastava.dev",
+    portfolio: "https://ayushsrivastava-kappa.vercel.app/",
     linkedin: "https://linkedin.com/in/ayush-srivastava-279a64287",
     github: "https://github.com/axxyushh",
     instagram: "https://instagram.com/axxyushh",

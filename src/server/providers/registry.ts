@@ -4,8 +4,9 @@ import type { Env } from "@/lib/env";
  * ANY             commercial and public use allowed (with attribution where stated)
  * NONCOMMERCIAL   public display allowed on a non-commercial deployment only
  * LOCAL_RESEARCH  licence forbids redistribution, so it never runs on a public deployment
+ * DEVELOPMENT     free access is for building and testing only, so it never runs on a public deployment
  */
-export type Usage = "ANY" | "NONCOMMERCIAL" | "LOCAL_RESEARCH";
+export type Usage = "ANY" | "NONCOMMERCIAL" | "LOCAL_RESEARCH" | "DEVELOPMENT";
 
 export interface ProviderInfo {
   key: string;
@@ -30,6 +31,46 @@ export const PROVIDERS = {
     attribution: "Live data by API-Football",
     usage: "ANY",
     priority: 90,
+  },
+  "football-data": {
+    key: "football-data",
+    name: "football-data.org",
+    homepage: "https://www.football-data.org",
+    licence: "football-data.org terms, free or paid plan",
+    licenceUrl: "https://www.football-data.org/terms",
+    attribution: "Football data provided by the Football-Data.org API",
+    usage: "ANY",
+    priority: 85,
+  },
+  thesportsdb: {
+    key: "thesportsdb",
+    name: "TheSportsDB",
+    homepage: "https://www.thesportsdb.com",
+    licence: "TheSportsDB terms, free key for development. Badges belong to the clubs",
+    licenceUrl: "https://www.thesportsdb.com/docs_terms_of_use.php",
+    attribution: "Club badges from TheSportsDB",
+    usage: "DEVELOPMENT",
+    priority: 15,
+  },
+  wikimedia: {
+    key: "wikimedia",
+    name: "Wikimedia Commons",
+    homepage: "https://commons.wikimedia.org",
+    licence: "Free licences, stated photo by photo",
+    licenceUrl: "https://commons.wikimedia.org/wiki/Commons:Licensing",
+    attribution: "Player photos from Wikimedia Commons",
+    usage: "ANY",
+    priority: 20,
+  },
+  wikipedia: {
+    key: "wikipedia",
+    name: "Wikipedia",
+    homepage: "https://en.wikipedia.org",
+    licence: "CC BY-SA 4.0",
+    licenceUrl: "https://creativecommons.org/licenses/by-sa/4.0/",
+    attribution: "Club histories, titles and player careers from Wikipedia, CC BY-SA 4.0",
+    usage: "ANY",
+    priority: 20,
   },
   "11footy": {
     key: "11footy",
@@ -108,6 +149,10 @@ export class LicenceError extends Error {}
 export function assertLicensed(key: ProviderKey, env: Pick<Env, "APP_ENV" | "ALLOW_NONCOMMERCIAL_DATA">): void {
   const { name, usage, licence }: ProviderInfo = PROVIDERS[key];
   if (usage === "ANY") return;
+  if (usage === "DEVELOPMENT") {
+    if (env.APP_ENV === "production") throw new LicenceError(`${name} is free for development only, so it cannot be used with APP_ENV=production.`);
+    return;
+  }
   if (!env.ALLOW_NONCOMMERCIAL_DATA) {
     throw new LicenceError(
       `${name} is licensed under "${licence}". Set ALLOW_NONCOMMERCIAL_DATA=true only if this deployment is non-commercial.`,

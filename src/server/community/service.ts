@@ -106,12 +106,23 @@ export async function setFollow(user: User, targetType: FollowTarget, targetId: 
   const where = { userId_targetType_targetId: { userId: user.id, targetType, targetId } };
   if (!on) {
     await db.follow.deleteMany({ where: { userId: user.id, targetType, targetId } });
+    // The favourite is always one of the followed clubs.
+    if (targetType === "TEAM") await db.user.updateMany({ where: { id: user.id, favouriteClubId: Number(targetId) || 0 }, data: { favouriteClubId: null } });
     return;
   }
   if (targetType === "USER" && targetId === user.id) throw badRequest("You can't follow yourself.");
   const exists = targetType === "USER" ? await db.user.count({ where: { id: targetId } }) : targetType === "TEAM" ? await db.team.count({ where: { id: Number(targetId) || 0 } }) : await db.player.count({ where: { id: Number(targetId) || 0 } });
   if (!exists) throw notFound("That account was");
   await db.follow.upsert({ where, create: { userId: user.id, targetType, targetId }, update: {} });
+}
+
+/** One favourite at a time. Choosing a club also follows it. */
+export async function setFavouriteClub(user: User, clubId: number | null) {
+  if (clubId !== null) {
+    if (!(await db.team.count({ where: { id: clubId, kind: "CLUB" } }))) throw notFound("That club was");
+    await setFollow(user, "TEAM", String(clubId), true);
+  }
+  await db.user.update({ where: { id: user.id }, data: { favouriteClubId: clubId } });
 }
 
 export async function setBlock(user: User, blockedId: string, on: boolean) {
@@ -161,7 +172,7 @@ export async function moderate(moderator: User, reportId: string, input: z.outpu
   await audit(moderator.id, `moderation.${input.action}`, r.postId ? `post:${r.postId}` : `comment:${r.commentId}`, { reportId, authorId: authorId ?? null, days: input.action === "suspend" ? input.days : null });
 }
 
-const AUTHOR = { select: { id: true, handle: true, displayName: true, role: true } } as const;
+const AUTHOR = { select: { id: true, handle: true, displayName: true, photoUrl: true, role: true } } as const;
 
 export interface FeedOptions {
   authorId?: string;

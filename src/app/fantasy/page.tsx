@@ -1,21 +1,27 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { JoinButton, LeagueForms } from "@/components/fantasy/league-forms";
+import { Avatar } from "@/components/fantasy/avatar";
+import { LiveRefresh } from "@/components/fantasy/live-refresh";
 import { SquadBuilder, type BuilderPlayer } from "@/components/fantasy/squad-builder";
+import { FixtureRow } from "@/components/match/fixture-row";
 import { LocalTime } from "@/components/match/local-time";
 import { buttonVariants } from "@/components/ui/button";
-import { LinkSelect } from "@/components/ui/link-select";
-import { PageHeader, Section, TabLinks } from "@/components/ui/page";
-import { DemoTag, EmptyState, Notice } from "@/components/ui/states";
-import { plural } from "@/lib/format";
+import { LinkSelect, SearchForm } from "@/components/ui/link-select";
+import { PageHeader, Pagination, Section, TabLinks } from "@/components/ui/page";
+import { DemoTag, EmptyState, Notice, Tag } from "@/components/ui/states";
+import { plural, POSITION_LABEL } from "@/lib/format";
 import { cn, plainParams, withParams, type SearchParams } from "@/lib/utils";
 import { getViewer } from "@/server/auth/viewer";
 import { db } from "@/server/db";
 import { rulesSchema } from "@/server/fantasy/rules";
+import { livePoints } from "@/server/fantasy/scoring";
+import { currentWeek, FANTASY_SORTS, fantasyPlayers, type FantasySort } from "@/server/queries/fantasy";
+import { listFixtures } from "@/server/queries/fixtures";
 import { getGame, getMyTeam, leaderboard, openGameweek, type TableEntry } from "@/server/fantasy/service";
 
 export const metadata: Metadata = { title: "Fantasy football", description: "Free fantasy football scored from verified match events. Pick a squad, set a captain and play in leagues with friends." };
-const TABS = [["team", "My team"], ["points", "Points"], ["leagues", "Leagues"], ["table", "Overall table"], ["rules", "Rules"]] as const;
+const TABS = [["team", "My team"], ["players", "Players"], ["points", "Points"], ["leagues", "Leagues"], ["table", "Overall table"], ["rules", "Rules"]] as const;
 
 function Table({ rows, mine, week }: { rows: TableEntry[]; mine?: string; week: string }) {
   return rows.length ? (
@@ -28,7 +34,7 @@ function Table({ rows, mine, week }: { rows: TableEntry[]; mine?: string; week: 
 
 export default async function FantasyPage({ searchParams }: { searchParams: SearchParams }) {
   const raw = await plainParams(searchParams);
-  const games = await db.fantasyGame.findMany({ orderBy: [{ isDemo: "asc" }, { id: "desc" }], select: { slug: true, name: true } });
+  const games = await db.fantasyGame.findMany({ orderBy: [{ isDemo: "asc" }, { season: { startYear: "desc" } }, { id: "asc" }], select: { slug: true, name: true } });
   const game = await getGame(raw.game);
   if (!game) return <div className="wrap"><PageHeader title="Fantasy football" /><EmptyState title="No game is open">A fantasy game starts when a league season with fixtures is loaded. Run npm run fantasy:setup.</EmptyState></div>;
   const viewer = await getViewer();
@@ -36,6 +42,9 @@ export default async function FantasyPage({ searchParams }: { searchParams: Sear
   const open = openGameweek(game);
   const tab = TABS.find(([t]) => t === raw.tab)?.[0] ?? "team";
   const rules = rulesSchema.parse(game.rules);
+  const week = await currentWeek(game);
+  const playing = week ? await listFixtures({ seasonId: game.seasonId, matchday: week.number, isReplay: false }, { take: 20 }) : [];
+  const inPlay = playing.some((f) => f.status === "LIVE" || f.status === "HALF_TIME");
   const total = team?.scores.reduce((s, x) => s + x.points, 0) ?? 0;
   return (
     <div className="wrap">
@@ -46,8 +55,15 @@ export default async function FantasyPage({ searchParams }: { searchParams: Sear
         {team ? <><div><dd className="font-display text-3xl font-semibold">{total}</dd><dt className="text-sm text-muted">{team.name}, total points</dt></div></> : null}
         {open ? <><div><dd className="font-display text-3xl font-semibold">{open.number}</dd><dt className="text-sm text-muted">Next gameweek</dt></div><div><dd className="font-display text-3xl font-semibold"><LocalTime iso={open.deadline.toISOString()} /></dd><dt className="text-sm text-muted">Deadline</dt></div></> : <div><dd className="font-display text-3xl font-semibold">Finished</dd><dt className="text-sm text-muted">All gameweeks played</dt></div>}
       </dl>
+      {week && playing.length ? (
+        <details className="border-t border-line py-4" open={inPlay}>
+          <summary className="flex min-h-11 cursor-pointer items-center gap-3 font-semibold">Gameweek {week.number} matches {inPlay ? <Tag tone="live">Live</Tag> : null}</summary>
+          <div className="mt-2 grid gap-x-10 lg:grid-cols-2">{playing.map((f) => <FixtureRow key={f.id} f={f} showDate />)}</div>
+        </details>
+      ) : null}
+      {inPlay ? <LiveRefresh /> : null}
       <TabLinks label="Fantasy sections" items={TABS.map(([t, text]) => ({ href: withParams("/fantasy", { game: raw.game }, { tab: t === "team" ? null : t }), text, active: t === tab }))} />
-      <div className="pt-6">{tab === "team" ? <MyTeam /> : tab === "points" ? <Points /> : tab === "leagues" ? <Leagues /> : tab === "table" ? <Overall /> : <RulesTab />}</div>
+      <div className="pt-6">{tab === "team" ? <MyTeam /> : tab === "players" ? <Players /> : tab === "points" ? <Points /> : tab === "leagues" ? <Leagues /> : tab === "table" ? <Overall /> : <RulesTab />}</div>
     </div>
   );
 
@@ -55,20 +71,73 @@ export default async function FantasyPage({ searchParams }: { searchParams: Sear
     if (!viewer) return <EmptyState title="Sign in to pick a team" action={<Link href="/sign-in?next=/fantasy" className={buttonVariants()}>Sign in</Link>}>You get {game!.budget.toFixed(0)}m to spend on 15 players from {game!.season.competition.name}.</EmptyState>;
     if (!open && !team) return <EmptyState title="This season has finished">Points and tables are still here to look at.</EmptyState>;
     const picks = team?.picks ?? [];
-    const players = await db.fantasyPlayer.findMany({ where: { gameId: game!.id, playerId: { in: picks.map((p) => p.playerId) } }, include: { player: { select: { shortName: true } } } });
+    const players = await db.fantasyPlayer.findMany({ where: { gameId: game!.id, playerId: { in: picks.map((p) => p.playerId) } }, include: { player: { select: { shortName: true, photoUrl: true } } } });
     const teams = await db.team.findMany({ where: { id: { in: (await db.fantasyPlayer.findMany({ where: { gameId: game!.id }, distinct: ["teamId"], select: { teamId: true } })).map((t) => t.teamId) } }, orderBy: { name: "asc" } });
     const squad = picks.flatMap((k): BuilderPlayer[] => {
       const p = players.find((x) => x.playerId === k.playerId);
       const club = teams.find((t) => t.id === p?.teamId);
-      return p ? [{ playerId: p.playerId, name: p.player.shortName, position: p.position, teamId: p.teamId, team: club?.shortName ?? "", colour: club?.colour ?? null, altColour: club?.altColour ?? null, price: p.price, starter: k.isStarter, bench: k.benchOrder }] : [];
+      return p ? [{ playerId: p.playerId, name: p.player.shortName, position: p.position, teamId: p.teamId, team: club?.shortName ?? "", colour: club?.colour ?? null, altColour: club?.altColour ?? null, photoUrl: p.player.photoUrl, price: p.price, starter: k.isStarter, bench: k.benchOrder }] : [];
     });
     const started = team ? await db.fantasyPick.count({ where: { teamId: team.id, gameweek: { deadline: { lte: new Date() } } } }) : 0;
     return <SquadBuilder key={team?.id ?? "new"} gameId={game!.id} budget={game!.budget} teams={teams.map((t) => ({ id: t.id, name: t.name }))} team={team ? { id: team.id, name: team.name } : null} initial={squad} captain={picks.find((p) => p.isCaptain)?.playerId ?? null} vice={picks.find((p) => p.isVice)?.playerId ?? null} deadline={(open?.deadline ?? new Date()).toISOString()} freeTransfers={started ? rules.freeTransfers : null} locked={!open} />;
   }
 
+  async function Players() {
+    const position = (["GOALKEEPER", "DEFENDER", "MIDFIELDER", "FORWARD"] as const).find((x) => x === raw.position);
+    const sort = (Object.keys(FANTASY_SORTS) as FantasySort[]).find((s) => s === raw.sort) ?? (inPlay ? "live" : "points");
+    const page = Math.max(1, Math.min(1000, Math.floor(Number(raw.page)) || 1));
+    const clubs = await db.team.findMany({ where: { id: { in: (await db.fantasyPlayer.findMany({ where: { gameId: game!.id }, distinct: ["teamId"], select: { teamId: true } })).map((t) => t.teamId) } }, orderBy: { name: "asc" }, select: { id: true, name: true } });
+    const { rows, total: count } = await fantasyPlayers(game!, { q: raw.q, position, team: Number(raw.club) || undefined, sort, page, pageSize: 50 }, week?.number);
+    const years = [1, 2, 3].map((n) => game!.season.startYear - n);
+    const params = { game: raw.game, tab: "players", q: raw.q, position: raw.position, club: raw.club, sort: raw.sort };
+    const hasLive = rows.some((r) => r.live !== null);
+    return (
+      <>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="self-end"><SearchForm path="/fantasy" params={params} label="Player name" placeholder="Player name" /></div>
+          <LinkSelect label="Position" name="position" path="/fantasy" params={params} any="Any position" options={[["GOALKEEPER", "Goalkeepers"], ["DEFENDER", "Defenders"], ["MIDFIELDER", "Midfielders"], ["FORWARD", "Forwards"]].map(([value, label]) => ({ value: value!, label: label! }))} />
+          <LinkSelect label="Club" name="club" path="/fantasy" params={params} any="Any club" options={clubs.map((c) => ({ value: String(c.id), label: c.name }))} />
+          <LinkSelect label="Sort by" name="sort" path="/fantasy" params={{ ...params, sort }} options={Object.entries(FANTASY_SORTS).filter(([v]) => v !== "live" || inPlay).map(([value, label]) => ({ value, label }))} />
+        </div>
+        {rows.length ? (
+          <>
+            <p className="mt-5 text-soft">{plural(count, "player")}</p>
+            <div className="scroll-x mt-2" tabIndex={0} role="region" aria-label="Fantasy players">
+              <table className="data-table">
+                <thead><tr><th className="text-start">Player</th><th>Price</th>{hasLive ? <th>Today</th> : null}<th>Points</th><th>Form</th><th>Apps</th><th>Goals</th><th>Assists</th>{years.map((y) => <th key={y}>{y}/{String((y + 1) % 100).padStart(2, "0")}</th>)}</tr></thead>
+                <tbody>{rows.map((r) => (
+                  <tr key={r.playerId}>
+                    <td className="text-start"><Link href={`/players/${r.slug}`} className="flex items-center gap-3 hover:text-lime"><Avatar name={r.name} photoUrl={r.photoUrl} colour={r.team.colour} altColour={r.team.altColour} /><span><span className="block font-medium">{r.name}</span><span className="block text-sm text-muted">{r.team.shortName}, {POSITION_LABEL[r.position]!.toLowerCase()}</span></span></Link></td>
+                    <td>{r.price.toFixed(1)}m</td>{hasLive ? <td className="font-semibold text-lime">{r.live ?? "–"}</td> : null}<td className="font-semibold">{r.points}</td><td>{r.form?.toFixed(1) ?? "–"}</td><td>{r.matches}</td><td>{r.goals}</td><td>{r.assists}</td>
+                    {years.map((y) => { const s = r.past.find((x) => x.startYear === y); return <td key={y} title={s ? `${plural(s.matches, "match", "matches")}, ${plural(s.goals, "goal")}` : undefined}>{s ? (s.points ?? "–") : "–"}</td>; })}
+                  </tr>
+                ))}</tbody>
+              </table>
+            </div>
+            <Pagination path="/fantasy" params={params} page={page} pageCount={Math.ceil(count / 50)} />
+            <p className="mt-4 max-w-prose text-sm text-muted">Past seasons are league matches from any of the five big leagues, scored with today&apos;s rules from recorded line-ups and events. Form is the average of a player&apos;s last five matches.{hasLive ? " Today's points can change until the match ends." : ""}</p>
+          </>
+        ) : <EmptyState title="No players match">Change a filter, or search for another name.</EmptyState>}
+      </>
+    );
+  }
+
   async function Points() {
     if (!team) return <EmptyState title="No points yet">Pick a team first. Points arrive once matches finish and their events are verified.</EmptyState>;
     const latest = team.scores.at(-1);
+    if (week && inPlay) {
+      const live = await livePoints(game!, week.number);
+      const mine = await db.fantasyPick.findMany({ where: { teamId: team.id, gameweek: { gameId: game!.id, number: week.number } }, include: { player: { select: { fullName: true, slug: true } } } });
+      const list = mine.filter((p) => live.has(p.playerId)).sort((a, b) => live.get(b.playerId)!.points - live.get(a.playerId)!.points);
+      if (list.length && raw.week !== String(latest?.gameweek.number)) {
+        return (
+          <Section title={`Gameweek ${week.number}, live`} aside={<Tag tone="live">Provisional</Tag>}>
+            <ul className="border-t border-line">{list.map((p) => <li key={p.playerId} className="flex min-h-14 items-center justify-between gap-4 border-b border-line"><Link className="font-medium hover:text-lime" href={`/players/${p.player.slug}`}>{p.player.fullName}{p.isCaptain ? <span className="text-sm text-lime"> captain</span> : null}{!p.isStarter ? <span className="text-sm text-muted"> bench</span> : null}</Link><span className="font-display text-xl font-semibold tabular-nums">{live.get(p.playerId)!.points}</span></li>)}</ul>
+            <p className="mt-3 text-sm text-muted">Points so far in matches being played. They count once each match ends.{latest ? <> <Link className="link" href={withParams("/fantasy", { game: raw.game }, { tab: "points", week: String(latest.gameweek.number) })}>See gameweek {latest.gameweek.number}</Link></> : null}</p>
+          </Section>
+        );
+      }
+    }
     if (!latest) return <EmptyState title="Waiting for the first results">{open ? `Your squad starts scoring in gameweek ${open.number}. ` : ""}Points are added after a match has finished, from its recorded events.</EmptyState>;
     const gw = team.scores.find((s) => String(s.gameweek.number) === raw.week) ?? latest;
     const picks = await db.fantasyPick.findMany({ where: { teamId: team.id, gameweekId: gw.gameweekId }, include: { player: { select: { fullName: true, slug: true } } } });
@@ -126,6 +195,7 @@ export default async function FantasyPage({ searchParams }: { searchParams: Sear
             <li>Start 11 with one goalkeeper, at least 3 defenders, 2 midfielders and a forward. Your captain scores double. If the captain does not play, the vice-captain does.</li>
             <li>A starter who does not play is replaced from the bench, in order, if the formation stays legal.</li>
             <li>You get {rules.freeTransfers} free transfer a gameweek once your first gameweek has begun. Each extra one costs {-rules.extraTransfer} points.</li>
+            <li>During matches the Players and Points tabs show provisional points, when our live source supplies line-ups.</li>
             <li>Prices are set once, from goals, assists, clean sheets and minutes over this season and last.</li>
           </ul>
           <div className="mt-6"><Notice title="Where points come from" tone="line">Only finished matches count, scored on our server from recorded events. If a source later corrects a match, the difference is added as a new entry, so every change can be traced.</Notice></div>

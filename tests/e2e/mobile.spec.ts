@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./helpers";
 
 test("every section is reachable by touch", async ({ page }) => {
   await page.goto("/");

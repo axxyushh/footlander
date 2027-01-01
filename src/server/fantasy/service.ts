@@ -6,7 +6,7 @@ import { lineupProblems, squadProblems, SQUAD_SIZE } from "./rules";
 import { ensurePicks } from "./scoring";
 
 export const getGame = cache(async (slug?: string) =>
-  db.fantasyGame.findFirst({ where: slug ? { slug } : {}, include: { season: { include: { competition: true } }, gameweeks: { orderBy: { number: "asc" } } }, orderBy: [{ isDemo: "asc" }, { id: "desc" }] }),
+  db.fantasyGame.findFirst({ where: slug ? { slug } : {}, include: { season: { include: { competition: true } }, gameweeks: { orderBy: { number: "asc" } } }, orderBy: [{ isDemo: "asc" }, { season: { startYear: "desc" } }, { id: "asc" }] }),
 );
 export type Game = NonNullable<Awaited<ReturnType<typeof getGame>>>;
 

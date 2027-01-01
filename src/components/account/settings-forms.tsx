@@ -37,26 +37,31 @@ export function ProfileForm({ initial }: { initial: { displayName: string; handl
   );
 }
 
-export function NotificationSettings({ rows }: { rows: { type: string; label: string; help: string; inApp: boolean }[] }) {
+interface NotificationRow { type: string; label: string; help: string; inApp: boolean; /** Null when this type is never emailed. */ email: boolean | null }
+const SWITCH = "h-6 w-11 shrink-0 cursor-pointer appearance-none rounded-full bg-line-strong transition-colors before:block before:size-5 before:translate-x-0.5 before:translate-y-0.5 before:rounded-full before:bg-text before:transition-transform checked:bg-pitch checked:before:translate-x-[1.375rem]";
+
+export function NotificationSettings({ rows }: { rows: NotificationRow[] }) {
   const [state, setState] = useState(rows);
   const toast = useToast();
-  const toggle = async (type: string, inApp: boolean) => {
-    setState((s) => s.map((r) => (r.type === type ? { ...r, inApp } : r)));
+  const set = async (type: string, change: { inApp?: boolean; email?: boolean }) => {
+    const before = state.find((r) => r.type === type)!;
+    setState((s) => s.map((r) => (r.type === type ? { ...r, ...change } : r)));
     try {
-      await api("/api/v1/notifications/preferences", { method: "PUT", body: { type, inApp } });
+      await api("/api/v1/notifications/preferences", { method: "PUT", body: { type, ...change } });
     } catch (err) {
-      setState((s) => s.map((r) => (r.type === type ? { ...r, inApp: !inApp } : r)));
+      setState((s) => s.map((r) => (r.type === type ? before : r)));
       toast(errorText(err), "bad");
     }
   };
   return (
-    <ul className="max-w-lg border-t border-line">
+    <ul className="max-w-xl border-t border-line">
       {state.map((r) => (
-        <li key={r.type} className="border-b border-line">
-          <label className="flex min-h-16 cursor-pointer items-center justify-between gap-6 py-2.5">
-            <span><span className="font-medium">{r.label}</span><span className="block text-sm text-muted">{r.help}</span></span>
-            <input type="checkbox" role="switch" checked={r.inApp} onChange={(e) => void toggle(r.type, e.target.checked)} className="h-6 w-11 shrink-0 cursor-pointer appearance-none rounded-full bg-line-strong transition-colors before:block before:size-5 before:translate-x-0.5 before:translate-y-0.5 before:rounded-full before:bg-text before:transition-transform checked:bg-pitch checked:before:translate-x-[1.375rem]" />
-          </label>
+        <li key={r.type} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 border-b border-line py-2.5">
+          <span><span className="font-medium">{r.label}</span><span className="block text-sm text-muted">{r.help}</span></span>
+          <span className="grid gap-1">
+            <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3 text-sm text-soft">In app<input type="checkbox" role="switch" aria-label={`${r.label} in the app`} checked={r.inApp} onChange={(e) => void set(r.type, { inApp: e.target.checked })} className={SWITCH} /></label>
+            {r.email !== null ? <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3 text-sm text-soft">Email<input type="checkbox" role="switch" aria-label={`${r.label} by email`} checked={r.email} onChange={(e) => void set(r.type, { email: e.target.checked })} className={SWITCH} /></label> : null}
+          </span>
         </li>
       ))}
     </ul>

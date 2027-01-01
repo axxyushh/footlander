@@ -22,10 +22,10 @@ export default async function PlayersPage({ searchParams }: { searchParams: Sear
     filters.team ? db.team.findUnique({ where: { slug: filters.team }, select: { name: true } }) : null,
   ]);
   const watching = await watched(viewer?.id, "PLAYER", players.map((p) => p.id));
-  const period = filters.season ? seasonText(filters.season) : "all seasons";
+  const period = filters.season ? seasonText(filters.season) : filters.competition ? "this competition" : "all seasons";
   return (
     <div className="wrap">
-      <PageHeader title="Players">{filters.season ? `Card totals cover ${period}.` : "Card totals cover every season we hold. Choose a season to see just that year."}</PageHeader>
+      <PageHeader title="Players">{period !== "all seasons" ? `Card totals cover ${period}.` : "Cards show whole careers where a full record exists, and say so when they do not. Choose a season to see just that year."}</PageHeader>
       <PlayerFilterBar facets={facets} params={raw} total={total} teamName={team?.name ?? null} />
       {players.length ? (
         <ul className="mt-6 grid gap-5 min-[480px]:grid-cols-2 md:grid-cols-3 2xl:grid-cols-4">

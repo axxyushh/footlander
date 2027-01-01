@@ -1,6 +1,9 @@
 import type { EntityType, NotificationType } from "@/generated/prisma/client";
 import { db } from "../db";
-import { logger } from "../logger";
+import { queueMail } from "../mail/outbox";
+import type { FullTimeMailData, MatchMailData } from "../mail/templates";
+
+export type MatchEmail = { sendBefore: Date } & ({ template: "kickoff"; data: MatchMailData } | { template: "fulltime"; data: FullTimeMailData });
 
 export interface Announcement {
   type: NotificationType;
@@ -9,39 +12,31 @@ export interface Announcement {
   title: string;
   body: string;
   href: string;
+  /** Present when this can also be emailed. */
+  email?: MatchEmail;
 }
 
 export type Target = { entityType: EntityType; entityId: number };
 
-export interface DeliveryChannel {
-  key: "email" | "push";
-  deliver(userId: string, message: Announcement): Promise<void>;
-}
-
-/**
- * In-app delivery is built in. Email and push plug in here: implement DeliveryChannel, register
- * it, and users who switched that channel on for the type receive it.
- */
-const channels: DeliveryChannel[] = [];
-export const registerChannel = (channel: DeliveryChannel) => channels.push(channel);
-export const activeChannels = () => channels.map((c) => c.key);
-
 /** Notifies everyone watching any of the targets, once each, according to their preferences. */
 export async function announce(message: Announcement, targets: Target[]): Promise<number> {
   if (targets.length === 0) return 0;
-  const watchers = await db.watchlistItem.findMany({ where: { OR: targets }, select: { watchlist: { select: { userId: true } } } });
-  return deliver(message, [...new Set(watchers.map((w) => w.watchlist.userId))]);
+  const watchers = await db.watchlistItem.findMany({ where: { OR: targets }, select: { emailUpdates: true, watchlist: { select: { userId: true } } } });
+  const ids = (list: typeof watchers) => [...new Set(list.map((w) => w.watchlist.userId))];
+  return deliver(message, ids(watchers), ids(watchers.filter((w) => w.emailUpdates)));
 }
 
-export async function deliver(message: Announcement, userIds: string[]): Promise<number> {
+/** `askedForEmail` switched emails on for this very match or club. The general setting adds everyone else who wants them. */
+export async function deliver(message: Announcement, userIds: string[], askedForEmail: string[] = []): Promise<number> {
   if (userIds.length === 0) return 0;
+  const { email, ...note } = message;
   const prefs = new Map((await db.notificationPreference.findMany({ where: { userId: { in: userIds }, type: message.type } })).map((p) => [p.userId, p]));
   const inApp = userIds.filter((id) => prefs.get(id)?.inApp ?? true);
-  const { count } = await db.notification.createMany({ data: inApp.map((userId) => ({ userId, ...message })), skipDuplicates: true });
-  for (const channel of channels) {
-    for (const id of userIds.filter((u) => prefs.get(u)?.[channel.key])) {
-      await channel.deliver(id, message).catch((err: unknown) => logger.warn({ err, channel: channel.key }, "delivery failed"));
-    }
+  const { count } = await db.notification.createMany({ data: inApp.map((userId) => ({ userId, ...note })), skipDuplicates: true });
+  if (email) {
+    const to = userIds.filter((id) => askedForEmail.includes(id) || prefs.get(id)?.email);
+    if (email.template === "kickoff") await queueMail(to, "kickoff", message.dedupeKey, email.data, email.sendBefore);
+    else await queueMail(to, "fulltime", message.dedupeKey, email.data, email.sendBefore);
   }
   return count;
 }

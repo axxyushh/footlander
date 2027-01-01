@@ -4,6 +4,7 @@ import { chunk } from "../ingest/store";
 import { priceFor } from "./rules";
 
 const HOUR = 3_600_000;
+export const FANTASY_LEAGUES = ["premier-league", "la-liga", "serie-a", "bundesliga", "ligue-1"];
 
 /** Creates or refreshes the fantasy game for a competition's current season. Prices are set once. */
 export async function setupFantasyGame(competitionSlug: string): Promise<{ game: string; gameweeks: number; players: number } | null> {

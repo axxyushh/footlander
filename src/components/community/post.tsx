@@ -9,6 +9,7 @@ import { api, errorText } from "@/lib/api-client";
 import { plural, timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { FeedPost } from "@/server/community/service";
+import { UserPhoto } from "../account/user-photo";
 import { FixtureRow } from "../match/fixture-row";
 import { Button } from "../ui/button";
 import { Dialog, DialogContent } from "../ui/dialog";
@@ -105,7 +106,7 @@ export function Post({ post, signedIn, full }: { post: FeedPost; signedIn: boole
   return (
     <article className="border-b border-line py-5">
       <header className="flex items-start gap-3">
-        <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-pitch-deep font-display font-semibold">{post.author.displayName[0]?.toUpperCase()}</span>
+        <UserPhoto name={post.author.displayName} photoUrl={post.author.photoUrl} />
         <div className="min-w-0 flex-1">
           <p className="flex flex-wrap items-center gap-x-2"><Link href={`/u/${post.author.handle}`} className="truncate font-semibold hover:text-lime">{post.author.displayName}</Link>{post.author.role !== "USER" ? <Tag>Moderator</Tag> : null}<span className="truncate text-sm text-muted">@{post.author.handle}</span></p>
           <p className="text-sm text-muted"><Link href={`/community/${post.id}`} className="hover:text-text" suppressHydrationWarning>{timeAgo(post.createdAt)}</Link>{post.competition ? <> in <Link href={`/competitions/${post.competition.slug}`} className="link">{post.competition.name}</Link></> : null}</p>

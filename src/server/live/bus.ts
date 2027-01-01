@@ -56,4 +56,5 @@ class Hub {
 
 const store = globalThis as unknown as { __footlanderHub?: Hub };
 export const hub = () => (store.__footlanderHub ??= new Hub());
-export const realtimeAvailable = () => Boolean(env().REDIS_URL);
+/** A REDIS_URL with nothing behind it must not promise live updates: the browser would wait for ever. */
+export const realtimeAvailable = async () => Boolean(env().REDIS_URL) && (await readyRedis(1_000)) !== null;

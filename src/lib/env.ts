@@ -27,6 +27,11 @@ const schema = z
     API_FOOTBALL_LEAGUES: z.string().default("39,140,78,135,61,2"),
     API_FOOTBALL_SEASON: z.coerce.number().int().optional(),
     API_FOOTBALL_DAILY_LIMIT: z.coerce.number().int().default(100),
+    /** football-data.org token. Used for scores when API_FOOTBALL_KEY is not set. */
+    FOOTBALL_DATA_KEY: optional,
+    /** smtp://user:password@host:587 or smtps://…:465 */
+    SMTP_URL: optional,
+    EMAIL_FROM: optional,
     SENTRY_DSN: optional,
   })
   .superRefine((env, ctx) => {
